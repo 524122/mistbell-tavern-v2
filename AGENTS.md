@@ -58,7 +58,7 @@
 
 ## 分支与提交
 
-- 默认分支 `main`，没有配置远程；不要直接推 `main`，走功能分支加 PR。
+- 默认分支 `main`，远程 `origin` 是 `524122/mistbell-tavern-v2`（私有）；不要直接推 `main`，走功能分支加 PR。
 - 旧仓库用 Conventional Commits（如 `feat(memory): 改口对照并收紧旧说法注入`），沿用。
 
 ## 动记忆之前
