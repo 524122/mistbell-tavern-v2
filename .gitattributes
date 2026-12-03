@@ -1,0 +1,22 @@
+# 行尾统一约定。
+
+# 为什么需要：Windows 贡献者的 core.autocrlf 默认会把 LF 检出成 CRLF。一旦 shell 脚本
+# 以 CRLF 进入索引，Linux/macOS 上的 shebang（#!/usr/bin/env bash 后面跟一个回车）会直接
+# 失败，CI 里的 gradlew 与 .github/scripts/gradle-step.sh 就跑不起来。索引里一律存 LF，
+# 检出时再按文件类型决定。
+
+# 文本文件：索引统一为 LF，检出跟随各平台默认
+* text=auto
+
+# shell 脚本必须是 LF：CRLF 会让 shebang 与 bash 解析失败
+gradlew text eol=lf
+*.sh text eol=lf
+
+# Windows 批处理保持 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制不参与行尾转换
+*.jar binary
+*.png binary
+*.webp binary
