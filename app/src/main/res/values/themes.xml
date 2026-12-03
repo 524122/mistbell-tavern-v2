@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 只给启动窗口一个平台主题；界面配色全部在 Compose 的 MistbellTheme 里。 -->
+    <style name="Theme.MistbellTavern" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>

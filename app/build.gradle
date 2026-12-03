@@ -1,0 +1,156 @@
+plugins {
+    id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+    id "org.jetbrains.kotlin.plugin.compose"
+    id "org.jetbrains.kotlin.plugin.serialization"
+    id "com.google.devtools.ksp"
+    id "io.gitlab.arturbosch.detekt"
+    id "org.jlleitschuh.gradle.ktlint"
+    id "com.github.jk1.dependency-license-report"
+}
+
+// 依赖许可证报告（供根项目 licenseGuard 消费；输出目录对齐根 build/reports/licenses）
+licenseReport {
+    outputDir = "$rootDir/build/reports/licenses"
+    renderers = [new com.github.jk1.license.render.JsonReportRenderer("index.json", false)]
+}
+
+// jk1 插件任务持有 Project 引用，与配置缓存不兼容
+tasks.named('generateLicenseReport') {
+    notCompatibleWithConfigurationCache('jk1 dependency-license-report 尚未适配配置缓存')
+}
+
+android {
+    namespace "com.mistbell.tavern"
+    compileSdk 37
+
+    defaultConfig {
+        applicationId "com.mistbell.tavern"
+        minSdk 26
+        targetSdk 37
+        versionCode 1
+        versionName "0.1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            shrinkResources false
+            minifyEnabled false
+        }
+    }
+
+    packagingOptions {
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}']
+            excludes += ['/META-INF/INDEX.LIST']
+            excludes += ['/META-INF/DEPENDENCIES']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    // Room schema 导出目录（exportSchema=true 时 KSP 输出到这里，迁移测试消费）
+    ksp {
+        arg("room.schemaLocation", "$projectDir/schemas")
+        arg("room.incremental", "true")
+    }
+
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
+
+    // JVM 单元测试没有 Android 运行时：未 stub 的框架方法（android.util.Log 等）返回默认值，
+    // 而不是抛 "not mocked"。
+    testOptions {
+        unitTests {
+            returnDefaultValues = true
+        }
+    }
+}
+
+dependencies {
+    // Compose BOM
+    def composeBom = platform('androidx.compose:compose-bom:2024.12.01')
+    implementation composeBom
+
+    implementation "androidx.compose.ui:ui"
+    implementation "androidx.compose.ui:ui-graphics"
+    implementation "androidx.compose.ui:ui-tooling-preview"
+    debugImplementation "androidx.compose.ui:ui-tooling"
+
+    implementation "androidx.compose.material3:material3"
+
+    // Activity & Lifecycle
+    implementation "androidx.activity:activity-compose:1.9.3"
+    implementation "androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7"
+    implementation "androidx.lifecycle:lifecycle-runtime-compose:2.8.7"
+
+    // Navigation
+    implementation "androidx.navigation:navigation-compose:2.8.5"
+
+    // Networking：OkHttp + SSE（LLM 请求自研 LlmClient，不引第二套 HTTP 栈）
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    implementation "com.squareup.okhttp3:okhttp-sse:4.12.0"
+    implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3"
+
+    // Image loading
+    implementation "io.coil-kt:coil-compose:2.7.0"
+
+    // Core
+    implementation "androidx.core:core-ktx:1.15.0"
+
+    // Room
+    def roomVersion = '2.8.5'
+    implementation "androidx.room:room-runtime:$roomVersion"
+    implementation "androidx.room:room-ktx:$roomVersion"
+    ksp "androidx.room:room-compiler:$roomVersion"
+
+    // Coroutines
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
+
+    // 单元测试（本地 JVM）
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3"
+
+    // Room 迁移测试（instrumented）
+    androidTestImplementation "androidx.room:room-testing:$roomVersion"
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+    androidTestImplementation "androidx.test:core:1.6.1"
+}
+
+// ---- 质量门配置 ----
+
+detekt {
+    buildUponDefaultConfig = true
+    allRules = false
+    config = files("$rootDir/config/detekt/detekt.yml")
+    // 新仓库没有基线：存量告警为零，新代码零容忍。旧仓库的 baseline.xml 不带过来。
+    source.setFrom(files("src/main/java", "src/main/kotlin", "src/test/java", "src/test/kotlin"))
+    reports {
+        html { required.set(true) }
+        xml { required.set(false) }
+        txt { required.set(false) }
+        sarif { required.set(false) }
+    }
+}
+
+ktlint {
+    android.set(true)
+    verbose.set(true)
+    outputToConsole.set(true)
+}
