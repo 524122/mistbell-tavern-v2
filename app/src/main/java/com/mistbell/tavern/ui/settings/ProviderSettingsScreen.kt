@@ -102,6 +102,7 @@ fun ProviderSettingsScreen(
                                 model = form.model,
                                 enabled = editing?.enabled ?: true,
                                 createdAt = editing?.createdAt ?: System.currentTimeMillis(),
+                                contextTokens = editing?.contextTokens ?: ProviderEntity.DEFAULT_CONTEXT_TOKENS,
                             ),
                             form.apiKey,
                         )

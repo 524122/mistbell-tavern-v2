@@ -7,8 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.mistbell.tavern.data.interop.CardJson
 import com.mistbell.tavern.data.interop.CardParser
 import com.mistbell.tavern.data.interop.StCardCodec
+import com.mistbell.tavern.data.interop.WorldBookParser
 import com.mistbell.tavern.data.local.entity.CharacterEntity
 import com.mistbell.tavern.data.repository.CharacterRepository
+import com.mistbell.tavern.data.repository.WorldBookRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +23,7 @@ import kotlinx.coroutines.launch
  */
 class CharacterListViewModel(
     private val characterRepository: CharacterRepository,
+    private val worldBookRepository: WorldBookRepository,
 ) : ViewModel() {
     val characters: StateFlow<List<CharacterEntity>> =
         characterRepository.observeAll()
@@ -42,14 +45,18 @@ class CharacterListViewModel(
             }
             _importError.value = null
             val now = System.currentTimeMillis()
-            characterRepository.save(
-                CharacterEntity(
-                    name = card.name.ifBlank { "未命名角色" },
-                    cardJson = CardJson.canonical(card),
-                    createdAt = now,
-                    updatedAt = now,
-                ),
-            )
+            val characterId =
+                characterRepository.save(
+                    CharacterEntity(
+                        name = card.name.ifBlank { "未命名角色" },
+                        cardJson = CardJson.canonical(card),
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            // 卡里内嵌的世界书物化进独立表：之后的触发、注入与导出都以表为准。
+            val book = card.characterBook?.let { WorldBookParser.parse(it) }
+            worldBookRepository.replaceForCharacter(characterId, book)
         }
     }
 
