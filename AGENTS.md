@@ -22,7 +22,7 @@
   - `data/interop/` — ST 卡格式：PNG 编解码、卡解析与导出、世界书解析与规范化导出
   - `data/worldbook/` — 世界书触发匹配（关键词、次键门控、概率、扫描深度）与 token 预算
   - `data/secure/` — `SecretStore`：敏感值放 Android Keystore
-  - `data/prompt/` — 提示词装配与注入溯源
+  - `data/prompt/` — 提示词装配、注入溯源与宏渲染
   - `network/` — 自研 `LlmClient`（SSE 流式）
   - `di/` — `AppContainer` 手工依赖注入
   - `ui/` — Compose 页面（角色列表/编辑、聊天、设置）与 ViewModel；`ui/theme/` 主题
