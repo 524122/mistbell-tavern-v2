@@ -1,0 +1,64 @@
+{
+  "name": "旧书店设定",
+  "description": "林岚的世界书",
+  "scan_depth": 3,
+  "token_budget": 512,
+  "recursive_scanning": false,
+  "unknown_book_field": { "note": "书级未识别字段，必须原样导出" },
+  "entries": [
+    {
+      "uid": 11,
+      "comment": "书店的规矩",
+      "content": "旧书店只在深夜开门，货架第三排放着不卖的书。",
+      "keys": ["书店", "旧书"],
+      "secondary_keys": ["规矩", "开门"],
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 100,
+      "position": "after_char",
+      "selective": true,
+      "selectiveLogic": 0,
+      "useProbability": true,
+      "unknown_entry_field": "条目级未识别字段",
+      "extensions": {
+        "position": 1,
+        "probability": 75,
+        "depth": 4,
+        "role": "system",
+        "case_sensitive": false,
+        "match_whole_words": true,
+        "scan_depth": 2,
+        "ignore_budget": false,
+        "group_weight": 100
+      }
+    },
+    {
+      "uid": 12,
+      "comment": "常驻条目",
+      "content": "林岚说话总是很慢。",
+      "keys": [],
+      "constant": true,
+      "insertion_order": 50,
+      "position": "before_char",
+      "extensions": { "probability": 0.5 }
+    },
+    {
+      "uid": 13,
+      "comment": "深度插入",
+      "content": "雨夜的路灯会坏。",
+      "keys": ["雨"],
+      "insertion_order": 200,
+      "position": "after_char",
+      "selective": false,
+      "selectiveLogic": 3,
+      "extensions": {
+        "position": 4,
+        "probability": 100,
+        "depth": 2,
+        "role": "system",
+        "caseSensitive": true,
+        "matchWholeWords": false
+      }
+    }
+  ]
+}
