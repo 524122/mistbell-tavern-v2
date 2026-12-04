@@ -1,0 +1,11 @@
+package com.mistbell.tavern.data.local
+
+/**
+ * Room 迁移集合。
+ *
+ * 不使用 fallbackToDestructiveMigration：漏迁移时它会静默清库，
+ * 用户的聊天记录就没了（旧仓库踩过这个坑）。
+ */
+object Migrations {
+    val MIGRATION_1_2 = Migration1To2()
+}

@@ -1,0 +1,198 @@
+package com.mistbell.tavern.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mistbell.tavern.data.local.entity.ProviderEntity
+import com.mistbell.tavern.di.AppContainer
+import com.mistbell.tavern.ui.viewModelFactory
+
+/**
+ * 提供商表单的字段。
+ */
+private data class ProviderFormState(
+    val name: String = "",
+    val baseUrl: String = "",
+    val model: String = "",
+    val apiKey: String = "",
+)
+
+/**
+ * 列表与表单的动作，合成一个参数免得函数签名太长。
+ */
+private data class ProviderActions(
+    val onFormChange: (ProviderFormState) -> Unit,
+    val onEdit: (ProviderEntity) -> Unit,
+    val onDelete: (Long) -> Unit,
+    val onSave: () -> Unit,
+)
+
+/**
+ * 提供商设置：填接口地址、模型名与 API key。
+ *
+ * API key 只进 Keystore，列表里不显示密文。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProviderSettingsScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+) {
+    val viewModel: ProviderSettingsViewModel =
+        viewModel(
+            factory = viewModelFactory { ProviderSettingsViewModel(container.providerRepository) },
+        )
+    val providers by viewModel.providers.collectAsStateWithLifecycle()
+    var editing by remember { mutableStateOf<ProviderEntity?>(null) }
+    var form by remember { mutableStateOf(ProviderFormState()) }
+
+    LaunchedEffect(editing) {
+        editing?.let { form = ProviderFormState(name = it.name, baseUrl = it.baseUrl, model = it.model) }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("模型提供商") },
+                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+            )
+        },
+    ) { padding ->
+        ProviderSettingsContent(
+            providers = providers,
+            form = form,
+            padding = padding,
+            actions =
+                ProviderActions(
+                    onFormChange = { form = it },
+                    onEdit = { editing = it },
+                    onDelete = viewModel::delete,
+                    onSave = {
+                        viewModel.save(
+                            ProviderEntity(
+                                id = editing?.id ?: 0L,
+                                name = form.name.ifBlank { "默认提供商" },
+                                baseUrl = form.baseUrl,
+                                model = form.model,
+                                enabled = editing?.enabled ?: true,
+                                createdAt = editing?.createdAt ?: System.currentTimeMillis(),
+                            ),
+                            form.apiKey,
+                        )
+                        editing = null
+                        form = ProviderFormState()
+                    },
+                ),
+        )
+    }
+}
+
+@Composable
+private fun ProviderSettingsContent(
+    providers: List<ProviderEntity>,
+    form: ProviderFormState,
+    padding: PaddingValues,
+    actions: ProviderActions,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        providers.forEach { provider ->
+            ProviderRow(
+                provider = provider,
+                onEdit = { actions.onEdit(provider) },
+                onDelete = { actions.onDelete(provider.id) },
+            )
+        }
+        ProviderForm(form = form, onChange = actions.onFormChange)
+        Button(onClick = actions.onSave) { Text("保存提供商") }
+    }
+}
+
+@Composable
+private fun ProviderRow(
+    provider: ProviderEntity,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(provider.name, style = MaterialTheme.typography.titleMedium)
+            Text(provider.baseUrl + " · " + provider.model, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onEdit) { Text("编辑") }
+                OutlinedButton(onClick = onDelete) { Text("删除") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderForm(
+    form: ProviderFormState,
+    onChange: (ProviderFormState) -> Unit,
+) {
+    OutlinedTextField(
+        value = form.name,
+        onValueChange = { value -> onChange(form.copy(name = value)) },
+        label = { Text("名称") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = form.baseUrl,
+        onValueChange = { value -> onChange(form.copy(baseUrl = value)) },
+        label = { Text("接口地址（例如 https://example.com/v1）") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = form.model,
+        onValueChange = { value -> onChange(form.copy(model = value)) },
+        label = { Text("模型名") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = form.apiKey,
+        onValueChange = { value -> onChange(form.copy(apiKey = value)) },
+        label = { Text("API key（存进系统 Keystore）") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
