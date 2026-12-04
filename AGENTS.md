@@ -62,6 +62,7 @@
 - `docs/legacy/` 只读。`FOUNDATION.md` 的互通格式要点当规格用，不要顺手"修正"。
 - 密钥分两处，都不入库：评测与录制走环境变量（`MISTBELL_EVAL_*`）；应用内的提供商 key 走 `data/secure/SecretStore`（Android Keystore），不落 Room。`local.properties`、`*.db`、`*.keystore`、`.e2e/` 已在 `.gitignore`。
 - `AndroidManifest.xml` 里 `allowBackup="false"` 是有意的：数据只留在本机。
+- `usesCleartextTraffic="true"` 也是有意的：用户常把模型服务放在本机或局域网的 `http://` 地址上，targetSdk ≥ 28 默认禁止明文会直接连不上。代价是明文流量不加密，别为了"更安全"把它去掉。
 
 ## 分支与提交
 

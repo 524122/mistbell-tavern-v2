@@ -3,13 +3,20 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- allowBackup=false：数据只在本机，不随系统自动备份上云（旧仓库曾把这条当安全缺陷修）。 -->
+    <!--
+        allowBackup=false：数据只在本机，不随系统自动备份上云（旧仓库曾把这条当安全缺陷修）。
+
+        usesCleartextTraffic：放行 http:// 端点。用户常把模型服务放在本机或局域网
+        （Ollama、LM Studio、自建网关），而 targetSdk >= 28 默认禁止明文，不放行会直接连不上。
+        代价是明文流量不加密：填 https 端点的用户不受影响，填 http 的自己承担。
+    -->
     <application
         android:name=".MistbellApplication"
         android:allowBackup="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.MistbellTavern">
+        android:theme="@style/Theme.MistbellTavern"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"
