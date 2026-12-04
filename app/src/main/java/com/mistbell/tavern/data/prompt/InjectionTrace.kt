@@ -16,7 +16,13 @@ data class InjectionTrace(
 ) {
     fun toJson(): String = json.encodeToString(this)
 
-    fun totalTokens(): Int = segments.sumOf { it.tokens }
+    /** 真正进了提示词的 token 合计；没注入的段（injected = false）不计入。 */
+    fun totalTokens(): Int = injectedSegments().sumOf { it.tokens }
+
+    fun injectedSegments(): List<PromptSegment> = segments.filter { it.injected }
+
+    /** 命中了却没注入的段（目前只有世界书超预算）。 */
+    fun droppedSegments(): List<PromptSegment> = segments.filterNot { it.injected }
 
     fun summary(): String = segments.size.toString() + " 段 · 约 " + totalTokens() + " token"
 

@@ -4,14 +4,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mistbell.tavern.data.interop.CardParser
 import com.mistbell.tavern.data.interop.CharacterCard
+import com.mistbell.tavern.data.interop.WorldBookParser
 import com.mistbell.tavern.data.local.entity.MessageEntity
 import com.mistbell.tavern.data.local.entity.MessageRole
+import com.mistbell.tavern.data.local.entity.ProviderEntity
 import com.mistbell.tavern.data.prompt.InjectionTrace
+import com.mistbell.tavern.data.prompt.MacroContext
 import com.mistbell.tavern.data.prompt.PromptAssembly
 import com.mistbell.tavern.data.prompt.PromptBuilder
+import com.mistbell.tavern.data.prompt.PromptRequest
 import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.ProviderRepository
+import com.mistbell.tavern.data.repository.SettingsRepository
+import com.mistbell.tavern.data.repository.WorldBookRepository
 import com.mistbell.tavern.network.LlmClient
 import com.mistbell.tavern.network.LlmMessage
 import com.mistbell.tavern.network.LlmRequest
@@ -46,12 +52,15 @@ class ChatViewModel(
     private val characterRepository: CharacterRepository,
     private val chatRepository: ChatRepository,
     private val providerRepository: ProviderRepository,
+    private val worldBookRepository: WorldBookRepository,
+    private val settingsRepository: SettingsRepository,
     private val httpClient: OkHttpClient,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
     private var card = CharacterCard()
+    private var loadedCharacterId = 0L
     private var conversationId = 0L
     private var job: Job? = null
 
@@ -59,7 +68,9 @@ class ChatViewModel(
         viewModelScope.launch {
             val entity = characterRepository.get(characterId) ?: return@launch
             card = CardParser.parse(entity.cardJson) ?: return@launch
+            loadedCharacterId = characterId
             _state.update { it.copy(characterName = card.name) }
+            backfillWorldBook(characterId)
             conversationId = conversationOf(characterId)
             chatRepository.observeMessages(conversationId).collect { messages ->
                 _state.update { it.copy(messages = messages) }
@@ -81,6 +92,16 @@ class ChatViewModel(
         job?.cancel()
     }
 
+    /**
+     * v2 时代导入的卡，世界书还躺在 card_json 里：这里补进表，之后一律按表取。
+     *
+     * 幂等：表里已经有就不动，免得把之后重新导入的内容冲掉。
+     */
+    private suspend fun backfillWorldBook(characterId: Long) {
+        val embedded = card.characterBook?.let { WorldBookParser.parse(it) } ?: return
+        worldBookRepository.ensureForCharacter(characterId, embedded)
+    }
+
     private suspend fun runSend(
         currentCard: CharacterCard,
         text: String,
@@ -89,12 +110,24 @@ class ChatViewModel(
         var assembly: PromptAssembly? = null
         var accumulated = ""
         try {
+            // 先取提供商：没配置就早点失败，别把用户消息先写进库。
+            val provider = providerRepository.firstEnabled() ?: error("还没有配置模型提供商，先去设置里加一个。")
             val history = chatRepository.listMessages(conversationId)
             chatRepository.appendMessage(conversationId, MessageRole.USER, text)
-            val built = PromptBuilder.build(currentCard, history, text)
+            val built =
+                PromptBuilder.build(
+                    PromptRequest(
+                        card = currentCard,
+                        history = history,
+                        userInput = text,
+                        macros = MacroContext.of(currentCard, settingsRepository.getUserName()),
+                        worldBook = worldBookRepository.getForCharacter(loadedCharacterId),
+                        contextTokens = provider.contextTokens,
+                    ),
+                )
             assembly = built
             val request = LlmRequest(built.messages.map { LlmMessage(it.role, it.content) })
-            val client = client()
+            val client = client(provider)
             client.stream(request).collect { chunk ->
                 if (chunk.done) return@collect
                 accumulated += chunk.content
@@ -118,9 +151,7 @@ class ChatViewModel(
         return existing.firstOrNull()?.id ?: chatRepository.createConversation(characterId, card.name)
     }
 
-    private suspend fun client(): LlmClient {
-        val provider =
-            providerRepository.firstEnabled() ?: error("还没有配置模型提供商，先去设置里加一个。")
+    private fun client(provider: ProviderEntity): LlmClient {
         val apiKey = providerRepository.apiKey(provider.id)
         if (apiKey.isNullOrBlank()) error("这个提供商还没有填 API key。")
         return LlmClient(httpClient, provider.baseUrl, provider.model, apiKey)
