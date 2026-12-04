@@ -1,0 +1,174 @@
+package com.mistbell.tavern.ui.chat
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mistbell.tavern.data.prompt.InjectionTrace
+import com.mistbell.tavern.di.AppContainer
+import com.mistbell.tavern.ui.viewModelFactory
+
+/**
+ * 聊天页：消息列表 + 输入框 + 注入溯源面板。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    container: AppContainer,
+    characterId: Long,
+    onBack: () -> Unit,
+) {
+    val viewModel: ChatViewModel =
+        viewModel(
+            factory =
+                viewModelFactory {
+                    ChatViewModel(
+                        container.characterRepository,
+                        container.chatRepository,
+                        container.providerRepository,
+                        container.httpClient,
+                    )
+                },
+        )
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var showTrace by remember { mutableStateOf(false) }
+    LaunchedEffect(characterId) { viewModel.load(characterId) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(state.characterName.ifBlank { "对话" }) },
+                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+                actions = { TextButton(onClick = { showTrace = !showTrace }) { Text("注入溯源") } },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+            MessageList(state = state, modifier = Modifier.weight(1f))
+            state.error?.let { ErrorBanner(it) }
+            if (showTrace) TracePanel(state.trace)
+            InputBar(state = state, viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun MessageList(
+    state: ChatUiState,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        items(state.messages, key = { it.id }) { message ->
+            MessageBubble(role = message.role, content = message.content)
+        }
+        if (state.streamingText.isNotEmpty()) {
+            item { MessageBubble(role = "assistant", content = state.streamingText) }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(
+    role: String,
+    content: String,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(roleLabel(role), style = MaterialTheme.typography.labelMedium)
+            Text(content, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun ErrorBanner(message: String) {
+    Text(
+        text = message,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun TracePanel(trace: InjectionTrace?) {
+    Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (trace == null) {
+                Text("还没有发送过消息。", style = MaterialTheme.typography.bodySmall)
+            } else {
+                Text("注入溯源 · " + trace.summary(), style = MaterialTheme.typography.titleSmall)
+                trace.segments.forEach { segment ->
+                    Text(
+                        text = segment.label + "（" + segment.source + "）· " + segment.tokens + " token",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InputBar(
+    state: ChatUiState,
+    viewModel: ChatViewModel,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = state.input,
+            onValueChange = viewModel::onInputChange,
+            modifier = Modifier.weight(1f),
+            placeholder = { Text("说点什么") },
+            maxLines = 4,
+        )
+        if (state.sending) {
+            OutlinedButton(onClick = viewModel::stop) { Text("停止") }
+        } else {
+            Button(onClick = viewModel::send) { Text("发送") }
+        }
+    }
+}
+
+private fun roleLabel(role: String): String =
+    when (role) {
+        "user" -> "我"
+        "assistant" -> "角色"
+        else -> "系统"
+    }

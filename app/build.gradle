@@ -68,6 +68,13 @@ android {
         arg("room.incremental", "true")
     }
 
+    // 迁移测试要读 schema 文件：把导出的目录挂成 androidTest 的 assets
+    sourceSets {
+        androidTest {
+            assets.srcDirs += files("$projectDir/schemas")
+        }
+    }
+
     buildFeatures {
         compose true
         buildConfig true
@@ -105,7 +112,9 @@ dependencies {
     // Networking：OkHttp + SSE（LLM 请求自研 LlmClient，不引第二套 HTTP 栈）
     implementation "com.squareup.okhttp3:okhttp:4.12.0"
     implementation "com.squareup.okhttp3:okhttp-sse:4.12.0"
-    implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3"
+    // 1.9.0：Room 2.8 的迁移 bundle 用到 1.8 才有的序列化 API，钉在 1.7.3 会在设备上抛
+    // AbstractMethodError（kotlinx.serialization.internal.PluginGeneratedSerialDescriptor）
+    implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0"
 
     // Image loading
     implementation "io.coil-kt:coil-compose:2.7.0"
@@ -125,12 +134,16 @@ dependencies {
     // 单元测试（本地 JVM）
     testImplementation "junit:junit:4.13.2"
     testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3"
+    // SSE 流式客户端的回归测试：本地起假服务器，不依赖真实模型端点
+    testImplementation "com.squareup.okhttp3:mockwebserver:4.12.0"
 
     // Room 迁移测试（instrumented）
     androidTestImplementation "androidx.room:room-testing:$roomVersion"
     androidTestImplementation "androidx.test:runner:1.6.2"
     androidTestImplementation "androidx.test.ext:junit:1.2.1"
     androidTestImplementation "androidx.test:core:1.6.1"
+    // 端到端测试里的假模型服务器
+    androidTestImplementation "com.squareup.okhttp3:mockwebserver:4.12.0"
 }
 
 // ---- 质量门配置 ----

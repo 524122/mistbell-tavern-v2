@@ -1,6 +1,6 @@
 # AGENTS.md
 
-高性能的 AI 角色聊天 Android 应用（Kotlin + Compose + Room）。当前在 M0：只有骨架与质量门，业务功能按 `README.md` 的 M1–M4 推进。
+高性能的 AI 角色聊天 Android 应用（Kotlin + Compose + Room）。M0 骨架与质量门已完成；M1（角色 CRUD、ST 卡导入导出、提供商配置、单轮流式聊天、注入溯源、最小评测夹具）已实现，后续按 `README.md` 的 M2–M4 推进。
 
 ## 命令
 
@@ -17,11 +17,15 @@
 ## 目录
 
 - `app/src/main/java/com/mistbell/tavern/` — 全部源码（包名 `com.mistbell.tavern`）
-  - `data/local/` — Room：`AppDatabase`、entity、dao
-  - `data/repository/` — 数据仓库
+  - `data/local/` — Room：`AppDatabase`、entity、dao、`Migrations`
+  - `data/repository/` — 数据仓库（角色、聊天、提供商）
+  - `data/interop/` — ST 卡格式：PNG 编解码、卡解析与导出
+  - `data/secure/` — `SecretStore`：敏感值放 Android Keystore
+  - `data/prompt/` — 提示词装配与注入溯源
+  - `network/` — 自研 `LlmClient`（SSE 流式）
   - `di/` — `AppContainer` 手工依赖注入
-  - `ui/theme/` — Compose 主题
-- `app/src/test/java/` — 本地 JVM 单测；`app/src/androidTest/` 目前为空，Room 迁移测试放这里
+  - `ui/` — Compose 页面（角色列表/编辑、聊天、设置）与 ViewModel；`ui/theme/` 主题
+- `app/src/test/java/` — 本地 JVM 单测；`app/src/androidTest/` — 设备侧测试（Room 迁移测试、M1 端到端测试）
 - `app/schemas/` — Room 导出的 schema（KSP 输出），改版本就要提交
 - `config/detekt/detekt.yml` — detekt 配置：在默认配置上只放宽 Composable 函数命名
 - `.github/` — `ci.yml`、Android SDK 复合 action、`gradle-step.sh`
@@ -30,7 +34,7 @@
 
 ## 代码约定
 
-- Kotlin 官方风格（`kotlin.code.style=official`），4 空格缩进，行宽 140（`.editorconfig`，与 detekt 对齐）。
+- Kotlin 官方风格（`kotlin.code.style=official`），4 空格缩进。行宽：detekt 的 MaxLineLength 按 **120** 报，ktlint 按 `.editorconfig` 的 **140** 报——新代码一律不超过 120。
 - Compose 组件函数用 PascalCase；`material3.*` 这类通配导入是允许的（对应 ktlint 规则已在 `.editorconfig` 关闭）。
 - 依赖注入手工做，不引 Hilt。需要容器的地方从 `(application as MistbellApplication).container` 取，不要加全局单例。
 - 网络只有一套 OkHttp 栈；LLM 请求走自研 `LlmClient`，不引第二套 HTTP 客户端。
@@ -41,6 +45,8 @@
 
 - JUnit 4 + `kotlinx-coroutines-test`（`runTest`）。范例：`SettingsRepositoryTest` 用手写假 DAO 做纯 JVM 回归，不用 Robolectric。
 - JVM 单测没有 Android 运行时：未 stub 的框架方法返回默认值（`returnDefaultValues = true`），不要指望它们抛异常。
+- 流式客户端用 `mockwebserver`（Apache-2.0）做本地假服务器，不打真实模型端点、不需要密钥。
+- 设备侧测试：`:app:connectedDebugAndroidTest`（需要先起模拟器；本机有多台设备时用 `adb -s emulator-XXXX` 定向）。
 - 新行为都要配单测。
 
 ## 质量门
@@ -48,12 +54,13 @@
 - detekt 1.23.8 / ktlint 12.1.1 **没有基线**：存量告警为零，新代码零容忍。
 - `licenseGuard` 扫依赖许可证报告，出现 GPL / AGPL / AFFERO / SSPL 即失败（正则用 `[^A-Za-z]GPL` 窄化，避免误伤 LGPL）。它依赖 `:app:generateLicenseReport`，该任务与配置缓存不兼容，含它的构建不会存配置缓存。
 - CI 在 push 到 `main` / `master` / `feature` 以及 PR 时运行与 `checkAll` 等价的四步；Android 平台包必须写 `platforms;android-37.0`，不带小版本号的包在稳定通道里不存在。
+- `kotlinx-serialization-json` 必须 ≥ 1.9.0：Room 2.8 的迁移 bundle 用到 1.8 才有的序列化 API，版本低了会在设备上抛 `AbstractMethodError`（JVM 单测发现不了）。
 
 ## 红线
 
 - 许可证：SillyTavern 是 AGPL，只按它的格式与协议做互操作，不引入也不抄它的代码；加依赖前先确认许可证。
 - `docs/legacy/` 只读。`FOUNDATION.md` 的互通格式要点当规格用，不要顺手"修正"。
-- 密钥只走环境变量，不入库。`local.properties`、`*.db`、`*.keystore`、`.e2e/` 已在 `.gitignore`。
+- 密钥分两处，都不入库：评测与录制走环境变量（`MISTBELL_EVAL_*`）；应用内的提供商 key 走 `data/secure/SecretStore`（Android Keystore），不落 Room。`local.properties`、`*.db`、`*.keystore`、`.e2e/` 已在 `.gitignore`。
 - `AndroidManifest.xml` 里 `allowBackup="false"` 是有意的：数据只留在本机。
 
 ## 分支与提交
