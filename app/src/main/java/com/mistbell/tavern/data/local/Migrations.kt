@@ -10,4 +10,6 @@ object Migrations {
     val MIGRATION_1_2 = Migration1To2()
 
     val MIGRATION_2_3 = Migration2To3()
+
+    val MIGRATION_3_4 = Migration3To4()
 }

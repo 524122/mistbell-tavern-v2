@@ -1,13 +1,18 @@
 package com.mistbell.tavern
 
 import androidx.room.testing.MigrationTestHelper
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mistbell.tavern.data.local.AppDatabase
 import com.mistbell.tavern.data.local.Migrations
+import com.mistbell.tavern.data.local.entity.CharacterEntity
 import com.mistbell.tavern.data.local.entity.ProviderEntity
+import com.mistbell.tavern.data.repository.CharacterRepository
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -78,7 +83,151 @@ class MigrationTest {
         migrated.close()
     }
 
+    @Test
+    fun migratesFromVersion3To4() {
+        val created = helper.createDatabase(TEST_DB, 3)
+        created.execSQL(
+            "INSERT INTO characters (`id`, `name`, `card_json`, `created_at`, `updated_at`) " +
+                "VALUES (1, '林岚', '{}', 0, 0)",
+        )
+        created.close()
+
+        val migrated = helper.runMigrationsAndValidate(TEST_DB, 4, true, Migrations.MIGRATION_3_4)
+
+        migrated.query("SELECT name, portrait_key FROM characters WHERE id = 1").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("林岚", cursor.getString(0))
+            assertTrue(cursor.isNull(1))
+        }
+        migrated.close()
+    }
+
+    /**
+     * 旧库里已经有会话、消息和世界书。补立绘标识必须是更新，不能整行替换。
+     * 替换会先删掉角色行，这三张表会跟着级联清空。
+     */
+    @Test
+    fun assignPortraitKeyOnMigratedLibraryKeepsChatAndWorldBook() =
+        runBlocking {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            context.deleteDatabase(ASSIGN_DB)
+            try {
+                val database = openMigratedLibrary()
+                try {
+                    assertForeignKeysOn(database)
+                    val characters = CharacterRepository(database.characterDao())
+                    assertTrue(characters.assignPortraitKey(LIN_ID, PORTRAIT_KEY))
+                    assertLinUnchanged(database)
+                    assertEquals(1, count(database, "SELECT COUNT(*) FROM conversations WHERE character_id = 1"))
+                    assertEquals(1, count(database, "SELECT COUNT(*) FROM messages"))
+                    assertEquals(1, count(database, "SELECT COUNT(*) FROM world_books WHERE character_id = 1"))
+                    assertEquals(1, count(database, "SELECT COUNT(*) FROM conversations WHERE character_id = 2"))
+                    assertFalse(characters.assignPortraitKey(LIN_ID, OTHER_KEY))
+                    assertLinUnchanged(database)
+                    database.characterDao().upsert(replacedOther())
+                    assertEquals(0, count(database, "SELECT COUNT(*) FROM conversations WHERE character_id = 2"))
+                    assertLinUnchanged(database)
+                    assertEquals(1, count(database, "SELECT COUNT(*) FROM conversations WHERE character_id = 1"))
+                    assertEquals(1, count(database, "SELECT COUNT(*) FROM messages"))
+                    assertEquals(1, count(database, "SELECT COUNT(*) FROM world_books WHERE character_id = 1"))
+                } finally {
+                    database.close()
+                }
+            } finally {
+                context.deleteDatabase(ASSIGN_DB)
+            }
+        }
+
+    private fun openMigratedLibrary(): AppDatabase {
+        val created = helper.createDatabase(ASSIGN_DB, 3)
+        insertOldLibrary(created)
+        created.close()
+        val migrated = helper.runMigrationsAndValidate(ASSIGN_DB, 4, true, Migrations.MIGRATION_3_4)
+        migrated.close()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        return AppDatabase.build(context, ASSIGN_DB)
+    }
+
+    private fun insertOldLibrary(database: SupportSQLiteDatabase) {
+        database.execSQL(
+            "INSERT INTO characters (`id`, `name`, `card_json`, `created_at`, `updated_at`) " +
+                "VALUES (1, '林岚', '{}', 1, 2)",
+        )
+        database.execSQL(
+            "INSERT INTO conversations (`id`, `character_id`, `title`, `created_at`, `updated_at`) " +
+                "VALUES (1, 1, '夜谈', 3, 4)",
+        )
+        database.execSQL(
+            "INSERT INTO messages (`id`, `conversation_id`, `role`, `content`, `trace_json`, `created_at`) " +
+                "VALUES (1, 1, 'user', '还记得吗', NULL, 5)",
+        )
+        database.execSQL(
+            "INSERT INTO world_books (`id`, `character_id`, `book_json`, `created_at`, `updated_at`) " +
+                "VALUES (1, 1, '{\"entries\":[]}', 6, 7)",
+        )
+        database.execSQL(
+            "INSERT INTO characters (`id`, `name`, `card_json`, `created_at`, `updated_at`) " +
+                "VALUES (2, '别人', '{}', 0, 0)",
+        )
+        database.execSQL(
+            "INSERT INTO conversations (`id`, `character_id`, `title`, `created_at`, `updated_at`) " +
+                "VALUES (2, 2, '旁支', 0, 0)",
+        )
+    }
+
+    private fun replacedOther() =
+        CharacterEntity(
+            id = 2,
+            name = "别人",
+            cardJson = "{}",
+            createdAt = 0,
+            updatedAt = 0,
+            portraitKey = "replaced",
+        )
+
+    private fun assertForeignKeysOn(database: AppDatabase) {
+        database.openHelper.writableDatabase.query("PRAGMA foreign_keys").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(1, cursor.getInt(0))
+        }
+    }
+
+    private fun assertLinUnchanged(database: AppDatabase) {
+        database.openHelper.writableDatabase.query(
+            "SELECT name, card_json, portrait_key FROM characters WHERE id = 1",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("林岚", cursor.getString(0))
+            assertEquals("{}", cursor.getString(1))
+            assertEquals(PORTRAIT_KEY, cursor.getString(2))
+        }
+        database.openHelper.writableDatabase.query("SELECT content FROM messages WHERE id = 1").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("还记得吗", cursor.getString(0))
+        }
+        database.openHelper.writableDatabase.query(
+            "SELECT book_json FROM world_books WHERE character_id = 1",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("{\"entries\":[]}", cursor.getString(0))
+        }
+    }
+
+    private fun count(
+        database: AppDatabase,
+        sql: String,
+    ): Int {
+        database.openHelper.writableDatabase.query(sql).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            return cursor.getInt(0)
+        }
+    }
+
     private companion object {
         const val TEST_DB = "migration-test.db"
+        const val ASSIGN_DB = "portrait-assign.db"
+        const val LIN_ID = 1L
+        const val PORTRAIT_KEY = "portrait-key"
+        const val OTHER_KEY = "other-key"
     }
 }

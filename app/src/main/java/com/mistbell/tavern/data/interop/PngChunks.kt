@@ -46,6 +46,25 @@ internal object PngChunks {
         return value
     }
 
+    /**
+     * 从 [offset] 起这一块的结束下标（下一块的起点）。放不下一整块就返回 null。
+     *
+     * 结束位置用剩余字节倒着算，不把 length 加到 offset 上：length 来自文件里的 4 字节，
+     * 损坏时可以接近 2GB，Int 相加会回绕成负数，`end > size` 就挡不住，接着复制会抛异常。
+     * 读文本块和重写原图都走这里。
+     */
+    fun chunkEnd(
+        bytes: ByteArray,
+        offset: Int,
+    ): Int? {
+        val available = if (offset < 0 || offset > bytes.size) -1 else bytes.size - offset
+        val headerAndCrc = HEADER_BYTES + INT_BYTES
+        val length = if (available < headerAndCrc) -1 else readInt(bytes, offset)
+        val room = available - headerAndCrc
+        val fits = length >= 0 && length <= room
+        return if (fits) bytes.size - (room - length) else null
+    }
+
     fun writeInt(
         out: ByteArrayOutputStream,
         value: Int,
@@ -97,7 +116,9 @@ internal object PngChunks {
         dataStart: Int,
         length: Int,
     ): String {
-        val end = dataStart + length
+        val room = if (dataStart < 0 || dataStart > bytes.size) -1 else bytes.size - dataStart
+        if (length <= 0 || length > room) return ""
+        val end = bytes.size - (room - length)
         var separator = -1
         var index = dataStart
         while (index < end && separator < 0) {

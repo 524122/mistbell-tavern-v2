@@ -2,17 +2,26 @@ package com.mistbell.tavern.di
 
 import android.content.Context
 import com.mistbell.tavern.data.avatar.AvatarStore
+import com.mistbell.tavern.data.avatar.retainedPortraitKeys
 import com.mistbell.tavern.data.local.AppDatabase
 import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.ProviderRepository
+import com.mistbell.tavern.data.repository.RoomTransactionRunner
 import com.mistbell.tavern.data.repository.SettingsRepository
 import com.mistbell.tavern.data.repository.WorldBookRepository
 import com.mistbell.tavern.data.secure.KeystoreSecretStore
 import com.mistbell.tavern.data.secure.SecretStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 手工依赖注入容器（不引 Hilt）。
@@ -30,7 +39,9 @@ class AppContainer(context: Context) {
 
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(database.settingsDao()) }
 
-    val characterRepository: CharacterRepository by lazy { CharacterRepository(database.characterDao()) }
+    val characterRepository: CharacterRepository by lazy {
+        CharacterRepository(database.characterDao(), RoomTransactionRunner(database))
+    }
 
     val worldBookRepository: WorldBookRepository by lazy {
         WorldBookRepository(database.worldBookDao())
@@ -57,6 +68,44 @@ class AppContainer(context: Context) {
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(NO_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
             .build()
+    }
+
+    private val importRecoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val importRecovery = CompletableDeferred<Unit>()
+    private val importRecoveryStarted = AtomicBoolean(false)
+
+    /**
+     * 在 IO 上清掉上次导入中断留下的立绘。不挡首屏。
+     *
+     * 只跑一次。导入和导出通过 [awaitImportRecovery] 等它结束。
+     * 导入要避免把还在写的暂存当成孤儿删掉。
+     * 导出要等旧的 `{id}.png` 认领完，否则会把还没写上标识的立绘导成占位图。
+     * 清理自己失败也不能把后面的导入和导出永远卡住，也不能把启动打崩。
+     */
+    fun startImportRecovery() {
+        if (!importRecoveryStarted.compareAndSet(false, true)) return
+        importRecoveryScope.launch {
+            val failure = runCatching { recoverInterruptedImports() }.exceptionOrNull()
+            importRecovery.complete(Unit)
+            if (failure is CancellationException) throw failure
+            if (failure is Error) throw failure
+        }
+    }
+
+    /** 导入写暂存之前、导出读立绘之前调用。清理还没开始的话由这里补上。 */
+    suspend fun awaitImportRecovery() {
+        startImportRecovery()
+        importRecovery.await()
+    }
+
+    /**
+     * 进程在导入提交前被杀掉后，先把旧的 `{id}.png` 认领到立绘标识上，
+     * 再删掉没有标识的立绘、暂存和临时文件。
+     * 认领放在清扫前面：数字文件名不在标识集合里，先清扫会把已经导入成功的旧图删掉。
+     */
+    suspend fun recoverInterruptedImports() {
+        val retained = retainedPortraitKeys(characterRepository, avatarStore)
+        avatarStore.discardInterrupted(retained)
     }
 
     private companion object {

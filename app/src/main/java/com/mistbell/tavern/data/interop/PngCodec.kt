@@ -78,7 +78,8 @@ object PngCodec {
     fun isPng(bytes: ByteArray): Boolean = PngChunks.hasSignature(bytes)
 
     /**
-     * 在原图上换掉卡数据文本块，立绘与其余块原样保留；原图认不出来就返回 null。
+     * 在原图上换掉卡数据文本块，立绘与其余块原样保留。
+     * 原图认不出来、块放不下、没有图像数据或没有自己的 IEND，就返回 null。
      *
      * 调用方（StCardCodec）拿到 null 就退回 [write] 的占位图，不写坏文件。
      */
@@ -92,20 +93,24 @@ object PngCodec {
         bytes: ByteArray,
         offset: Int,
     ): Chunk? {
-        val length = PngChunks.readInt(bytes, offset)
-        val type = String(bytes, offset + PngChunks.INT_BYTES, PngChunks.INT_BYTES, Charsets.ISO_8859_1)
+        val end = PngChunks.chunkEnd(bytes, offset) ?: return null
         val dataStart = offset + PngChunks.HEADER_BYTES
-        if (length < 0 || dataStart + length > bytes.size) return null
-        var text: Pair<String, String>? = null
-        if (type == PngChunks.TEXT) {
-            val data = bytes.copyOfRange(dataStart, dataStart + length)
-            val separator = data.indexOf(0)
-            if (separator > 0) {
-                val keyword = String(data, 0, separator, Charsets.ISO_8859_1)
-                text = keyword to decodeChunkText(data, separator + 1)
-            }
-        }
-        return Chunk(type, text, dataStart + length + PngChunks.INT_BYTES)
+        val length = end - dataStart - PngChunks.INT_BYTES
+        val type = String(bytes, offset + PngChunks.INT_BYTES, PngChunks.INT_BYTES, Charsets.ISO_8859_1)
+        val text = if (type == PngChunks.TEXT) textOf(bytes, dataStart, length) else null
+        return Chunk(type, text, end)
+    }
+
+    private fun textOf(
+        bytes: ByteArray,
+        dataStart: Int,
+        length: Int,
+    ): Pair<String, String>? {
+        val data = bytes.copyOfRange(dataStart, dataStart + length)
+        val separator = data.indexOf(0)
+        if (separator <= 0) return null
+        val keyword = String(data, 0, separator, Charsets.ISO_8859_1)
+        return keyword to decodeChunkText(data, separator + 1)
     }
 
     /**

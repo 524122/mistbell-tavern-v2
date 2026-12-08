@@ -29,7 +29,7 @@ object StCardCodec {
                 CHUNK_V2 to CardJson.buildV2(card),
                 CHUNK_V3 to CardJson.buildV3(card),
             )
-        // 原图认不出来（不是 PNG、缺 IHDR、块长度越界）就退回占位图，不写坏文件。
+        // 原图认不出来、截断、或块长度损坏，就退回占位图，不写坏文件。
         val rewritten = image?.let { PngCodec.rewriteTextChunks(it, chunks, setOf(CHUNK_V2, CHUNK_V3)) }
         return rewritten ?: PngCodec.write(chunks, card.name.hashCode())
     }

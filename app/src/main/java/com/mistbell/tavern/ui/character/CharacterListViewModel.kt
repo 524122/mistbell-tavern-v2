@@ -5,20 +5,28 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mistbell.tavern.data.avatar.AvatarStore
-import com.mistbell.tavern.data.interop.CardJson
+import com.mistbell.tavern.data.avatar.LegacyPortraitKeep
 import com.mistbell.tavern.data.interop.CardParser
-import com.mistbell.tavern.data.interop.PngCodec
 import com.mistbell.tavern.data.interop.StCardCodec
-import com.mistbell.tavern.data.interop.WorldBookParser
 import com.mistbell.tavern.data.local.entity.CharacterEntity
 import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.repository.WorldBookRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+/** 导出有没有写成。成功和失败都告诉界面，不再静默丢掉。 */
+data class ExportNotice(
+    val text: String,
+    val isError: Boolean,
+)
 
 /**
  * 角色列表页的状态与动作。
@@ -27,7 +35,11 @@ class CharacterListViewModel(
     private val characterRepository: CharacterRepository,
     private val worldBookRepository: WorldBookRepository,
     private val avatarStore: AvatarStore,
+    private val awaitImportReady: suspend () -> Unit = {},
 ) : ViewModel() {
+    private val cardImporter =
+        CardImporter(characterRepository, worldBookRepository, avatarStore, awaitImportReady)
+
     val characters: StateFlow<List<CharacterEntity>> =
         characterRepository.observeAll()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
@@ -35,48 +47,52 @@ class CharacterListViewModel(
     private val _importError = MutableStateFlow<String?>(null)
     val importError: StateFlow<String?> = _importError.asStateFlow()
 
+    private val _exportNotice = MutableStateFlow<ExportNotice?>(null)
+    val exportNotice: StateFlow<ExportNotice?> = _exportNotice.asStateFlow()
+
     fun importCard(
         resolver: ContentResolver,
         uri: Uri,
     ) {
         viewModelScope.launch {
-            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-            val card = bytes?.let { StCardCodec.read(it) }
-            if (card == null) {
-                _importError.value = "这个文件不是角色卡：需要酒馆的 PNG 卡或 JSON 卡"
-                return@launch
-            }
             _importError.value = null
-            val now = System.currentTimeMillis()
-            val characterId =
-                characterRepository.save(
-                    CharacterEntity(
-                        name = card.name.ifBlank { "未命名角色" },
-                        cardJson = CardJson.canonical(card),
-                        createdAt = now,
-                        updatedAt = now,
-                    ),
-                )
-            // 原卡是 PNG 就把整张图留下来：导出时只换卡数据文本块，立绘才不会被占位图顶掉。
-            if (PngCodec.isPng(bytes)) {
-                avatarStore.write(characterId, bytes)
-            }
-            // 卡里内嵌的世界书物化进独立表：之后的触发、注入与导出都以表为准。
-            val book = card.characterBook?.let { WorldBookParser.parse(it) }
-            worldBookRepository.replaceForCharacter(characterId, book)
+            _exportNotice.value = null
+            _importError.value = withContext(Dispatchers.IO) { readAndImport(resolver, uri) }
         }
     }
 
-    fun exportBytes(characterId: Long): ByteArray? {
-        val entity = characters.value.firstOrNull { it.id == characterId }
+    /**
+     * 先等启动恢复把旧的 `{id}.png` 认领完，再按 id 读库。
+     * 列表快照可能还停在认领前，那时立绘标识是空的，导出会写成占位图。
+     * 复制失败而旧图还在时，标识仍是空的，要改读那张确认留下的旧图。
+     */
+    suspend fun exportBytes(characterId: Long): ByteArray? {
+        awaitImportReady()
+        val entity = characterRepository.get(characterId)
         val card = entity?.let { CardParser.parse(it.cardJson) }
-        return card?.let { StCardCodec.write(it, avatarStore.read(characterId)) }
+        val image = entity?.let { imageFor(it) }
+        return card?.let { StCardCodec.write(it, image) }
+    }
+
+    /** 读原图、重写、写到用户选的文件，都在 IO 线程。结果写到 [exportNotice]。 */
+    fun exportCard(
+        resolver: ContentResolver,
+        characterId: Long,
+        uri: Uri,
+    ) {
+        viewModelScope.launch {
+            _importError.value = null
+            _exportNotice.value = null
+            _exportNotice.value = withContext(Dispatchers.IO) { exportNoticeFor(resolver, characterId, uri) }
+        }
     }
 
     fun delete(characterId: Long) {
         viewModelScope.launch {
+            // 行删掉之后就拿不到标识了。先记下再删文件，空标识表示这行本来没有图。
+            val portraitKey = characterRepository.get(characterId)?.portraitKey
             characterRepository.delete(characterId)
-            avatarStore.delete(characterId)
+            avatarStore.delete(portraitKey)
         }
     }
 
@@ -84,7 +100,78 @@ class CharacterListViewModel(
         _importError.value = null
     }
 
+    private suspend fun readAndImport(
+        resolver: ContentResolver,
+        uri: Uri,
+    ): String? {
+        val opened = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }
+        val openFailure = opened.exceptionOrNull()
+        if (openFailure is CancellationException) throw openFailure
+        val bytes = opened.getOrNull() ?: return IMPORT_UNREADABLE
+        return when (cardImporter.import(bytes)) {
+            CardImportResult.Imported -> null
+            CardImportResult.NotACard -> IMPORT_NOT_A_CARD
+            CardImportResult.RolledBack -> IMPORT_ROLLED_BACK
+            CardImportResult.SaveFailed -> IMPORT_SAVE_FAILED
+            CardImportResult.CleanupFailed -> IMPORT_CLEANUP_FAILED
+        }
+    }
+
+    /**
+     * 不删除用户选中的 URI。选择器交回来的可能是新建文档，也可能是覆盖已有文件；
+     * 读立绘或找不到角色时输出流还没打开，这时删除会把原文件直接抹掉。
+     */
+    private suspend fun exportNoticeFor(
+        resolver: ContentResolver,
+        characterId: Long,
+        uri: Uri,
+    ): ExportNotice {
+        return try {
+            writeExport(resolver, characterId, uri)
+            ExportNotice(EXPORT_OK, isError = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (ignored: IOException) {
+            ExportNotice(EXPORT_FAILED, isError = true)
+        } catch (ignored: SecurityException) {
+            ExportNotice(EXPORT_DENIED, isError = true)
+        } catch (failure: IllegalStateException) {
+            ExportNotice(failure.message ?: EXPORT_FAILED, isError = true)
+        }
+    }
+
+    /**
+     * 有标识就按标识读。没有标识时，只有这次恢复确认留下的旧图才按角色 id 读。
+     * 旧图也读不出来就明确失败，不用占位图假装已经导出。
+     */
+    private fun imageFor(entity: CharacterEntity): ByteArray? {
+        val keptLegacy = entity.portraitKey == null && LegacyPortraitKeep.contains(entity.id)
+        if (!keptLegacy) return avatarStore.read(entity.portraitKey)
+        return avatarStore.read(entity.id.toString()) ?: error(EXPORT_LEGACY_UNREADABLE)
+    }
+
+    private suspend fun writeExport(
+        resolver: ContentResolver,
+        characterId: Long,
+        uri: Uri,
+    ) {
+        val bytes = exportBytes(characterId) ?: error(EXPORT_MISSING)
+        val stream = resolver.openOutputStream(uri) ?: error(EXPORT_UNWRITABLE)
+        stream.use { it.write(bytes) }
+    }
+
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
+        const val IMPORT_NOT_A_CARD = "这个文件不是角色卡：需要酒馆的 PNG 卡或 JSON 卡"
+        const val IMPORT_UNREADABLE = "读不了这个文件"
+        const val IMPORT_ROLLED_BACK = "导入没有完成，已撤销写入"
+        const val IMPORT_SAVE_FAILED = "角色写入失败"
+        const val IMPORT_CLEANUP_FAILED = "导入没有完成，没能撤销已写入的内容"
+        const val EXPORT_OK = "已导出"
+        const val EXPORT_FAILED = "导出失败"
+        const val EXPORT_DENIED = "没有权限写入这个文件"
+        const val EXPORT_MISSING = "这张卡导不出来"
+        const val EXPORT_UNWRITABLE = "写不了导出文件"
+        const val EXPORT_LEGACY_UNREADABLE = "这张卡的旧立绘没能读出来"
     }
 }

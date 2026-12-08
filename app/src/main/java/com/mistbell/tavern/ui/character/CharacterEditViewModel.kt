@@ -40,6 +40,8 @@ class CharacterEditViewModel(
     fun save(onSaved: (Long) -> Unit) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
+            // 不带立绘标识。已有角色只更新名称、卡和更新时间，
+            // 加载时读到的空标识不能盖掉迁移随后写上的新标识。
             val entity =
                 CharacterEntity(
                     id = characterId,

@@ -36,6 +36,22 @@ internal fun pngWithTextChunk(
     return out.toByteArray()
 }
 
+/**
+ * 在现有字节后面再接一个只有长度和类型、没有数据和 CRC 的块头。
+ * 用来造“长度字段大到 Int 相加会回绕”的损坏 PNG。
+ */
+internal fun withChunkHeader(
+    bytes: ByteArray,
+    length: Int,
+    type: String,
+): ByteArray {
+    val out = ByteArrayOutputStream()
+    out.write(bytes)
+    writeInt(out, length)
+    out.write(type.toByteArray(Charsets.ISO_8859_1))
+    return out.toByteArray()
+}
+
 /** 按给定块序拼一张 PNG：块数据原样写，测试要把"图像 + 其他文本块 + 卡数据块"混在一起时用它。 */
 internal fun pngWithRawChunks(chunks: List<Pair<String, ByteArray>>): ByteArray {
     val out = ByteArrayOutputStream()

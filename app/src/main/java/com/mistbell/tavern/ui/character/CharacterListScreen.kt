@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,7 +34,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mistbell.tavern.data.local.entity.CharacterEntity
 import com.mistbell.tavern.di.AppContainer
 import com.mistbell.tavern.ui.viewModelFactory
-import kotlinx.coroutines.launch
 
 /**
  * 列表与行上的动作，打包成一个对象免得函数签名太长。
@@ -67,24 +65,20 @@ fun CharacterListScreen(
                         container.characterRepository,
                         container.worldBookRepository,
                         container.avatarStore,
+                        container::awaitImportRecovery,
                     )
                 },
         )
     val characters by viewModel.characters.collectAsStateWithLifecycle()
     val importError by viewModel.importError.collectAsStateWithLifecycle()
+    val exportNotice by viewModel.exportNotice.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var pendingExportId by remember { mutableStateOf(0L) }
 
     val importLauncher = rememberImportLauncher { uri -> viewModel.importCard(context.contentResolver, uri) }
     val exportLauncher =
         rememberExportLauncher { uri ->
-            scope.launch {
-                val bytes = viewModel.exportBytes(pendingExportId)
-                if (bytes != null) {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                }
-            }
+            viewModel.exportCard(context.contentResolver, pendingExportId, uri)
         }
 
     Scaffold(
@@ -103,6 +97,7 @@ fun CharacterListScreen(
         CharacterListContent(
             characters = characters,
             importError = importError,
+            exportNotice = exportNotice,
             padding = padding,
             actions =
                 CharacterActions(
@@ -123,6 +118,7 @@ fun CharacterListScreen(
 private fun CharacterListContent(
     characters: List<CharacterEntity>,
     importError: String?,
+    exportNotice: ExportNotice?,
     padding: PaddingValues,
     actions: CharacterActions,
 ) {
@@ -137,6 +133,15 @@ private fun CharacterListContent(
         Button(onClick = actions.onCreate) { Text("新建角色") }
         importError?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        exportNotice?.let { notice ->
+            val color =
+                if (notice.isError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            Text(notice.text, color = color, style = MaterialTheme.typography.bodySmall)
         }
         if (characters.isEmpty()) {
             Text("还没有角色。导入一张酒馆卡，或新建一个。", style = MaterialTheme.typography.bodyMedium)

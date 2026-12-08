@@ -33,7 +33,7 @@ import com.mistbell.tavern.data.local.entity.WorldBookEntity
         MessageEntity::class,
         WorldBookEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -52,9 +52,15 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         const val NAME = "mistbell.db"
 
-        fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, NAME)
-                .addMigrations(Migrations.MIGRATION_1_2, Migrations.MIGRATION_2_3)
+        /**
+         * [name] 缺省是用户的库。测试传自己的名字，避免打开或删掉 [NAME]。
+         */
+        fun build(
+            context: Context,
+            name: String = NAME,
+        ): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, name)
+                .addMigrations(Migrations.MIGRATION_1_2, Migrations.MIGRATION_2_3, Migrations.MIGRATION_3_4)
                 .build()
     }
 }
