@@ -1,6 +1,6 @@
 # AGENTS.md
 
-高性能的 AI 角色聊天 Android 应用（Kotlin + Compose + Room）。M0 骨架与质量门已完成；M1（角色 CRUD、ST 卡导入导出、提供商配置、单轮流式聊天、注入溯源、最小评测夹具）已实现，后续按 `README.md` 的 M2–M4 推进。
+高性能的 AI 角色扮演 Android 应用（Kotlin + Compose + Room）。定位以 `README.md`「定位」为准：可以玩的角色扮演，长对话里说过的事不会丢；数值与状态由规则结算或玩家写入，模型只提意图、不直写；玩法界面由宿主内置控件渲染，按游戏 HUD 设计（见 `docs/adr/0005-playability-direction.md`）。M0 骨架与质量门已完成；M1（角色 CRUD、ST 卡导入导出、提供商配置、单轮流式聊天、注入溯源、最小评测夹具）已实现，后续按 `README.md` 的 M2–M5 推进：M3 记忆优先，M4 段内做分支叙事与揭示并发布首个版本，M5 做状态模型、判定、界面控件与扩展宿主。
 
 ## 命令
 
@@ -18,7 +18,8 @@
 
 - `app/src/main/java/com/mistbell/tavern/` — 全部源码（包名 `com.mistbell.tavern`）
   - `data/local/` — Room：`AppDatabase`、entity、dao、`Migrations`
-  - `data/repository/` — 数据仓库（角色、聊天、提供商）
+  - `data/avatar/` — 立绘文件：原子写入、旧 `{id}.png` 认领、中断后清扫
+  - `data/repository/` — 数据仓库（角色、聊天、提供商、世界书、设置）
   - `data/interop/` — ST 卡格式：PNG 编解码、卡解析与导出、世界书解析与规范化导出
   - `data/worldbook/` — 世界书触发匹配（关键词、次键门控、概率、扫描深度）与 token 预算
   - `data/secure/` — `SecretStore`：敏感值放 Android Keystore
@@ -26,12 +27,13 @@
   - `network/` — 自研 `LlmClient`（SSE 流式）
   - `di/` — `AppContainer` 手工依赖注入
   - `ui/` — Compose 页面（角色列表/编辑、聊天、设置）与 ViewModel；`ui/theme/` 主题
-- `app/src/test/java/` — 本地 JVM 单测；`app/src/androidTest/` — 设备侧测试（Room 迁移测试、M1 端到端测试）
+- `app/src/test/java/` — 本地 JVM 单测，夹具在 `app/src/test/resources/fixtures/`；`app/src/androidTest/` — 设备侧测试（Room 迁移测试、导入导出端到端测试）
 - `app/schemas/` — Room 导出的 schema（KSP 输出），改版本就要提交
 - `config/detekt/detekt.yml` — detekt 配置：在默认配置上只放宽 Composable 函数命名
 - `.github/` — `ci.yml`、Android SDK 复合 action、`gradle-step.sh`
 - `docs/legacy/` — 旧仓库带来的三份文档，**只读，不要改写**
-- `docs/adr/` — 架构决策记录（当前只有 ADR-0001：扩展机制边界，状态待决）
+- `docs/adr/` — 架构决策记录：0001 扩展机制边界（已由 0003 回答）、0002 回合账本架构、0003 扩展边界、0004 增量吸收、0005 可玩性方向；0002–0005 均已选定
+- `docs/architecture/` — 架构设计文档：回合账本（`turn-ledger.md`）与架构图（`diagrams.md`）、增量吸收、可玩性评估 / 决策表 / 评测口径
 
 ## 代码约定
 
@@ -42,12 +44,19 @@
 - Room：`exportSchema = true`，从 schema v1 起步；每个版本都要有迁移与迁移测试；**不用 `fallbackToDestructiveMigration`**，它会在漏迁移时静默清库。
 - 注释与 KDoc 用中文，写"为什么"，尤其是从旧仓库带过来的教训。这是本仓库的既有风格。
 
+## 扩展
+
+- 第三方扩展只在沙箱里通过受限扩展点运行；扩展代码只经 `extension/` 的 `GuestRuntime` 进核心，不直接碰 Room、OkHttp、Keystore。
+- 新增或改动扩展点要先写 ADR。当前边界见 `docs/adr/0003-extension-boundary.md` 与 `docs/adr/0004-incremental-absorption.md` 的「与 ADR-0003 的边界」。
+- `licenseGuard` 只扫 Gradle 依赖，扫不到用户安装的扩展包；清单里的 `license` 字段只是展示，不构成审计。
+
 ## 测试
 
 - JUnit 4 + `kotlinx-coroutines-test`（`runTest`）。范例：`SettingsRepositoryTest` 用手写假 DAO 做纯 JVM 回归，不用 Robolectric。
 - JVM 单测没有 Android 运行时：未 stub 的框架方法返回默认值（`returnDefaultValues = true`），不要指望它们抛异常。
 - 流式客户端用 `mockwebserver`（Apache-2.0）做本地假服务器，不打真实模型端点、不需要密钥。
-- 设备侧测试：`:app:connectedDebugAndroidTest`（需要先起模拟器；本机有多台设备时用 `adb -s emulator-XXXX` 定向）。
+- 设备侧测试：`:app:connectedDebugAndroidTest` 只在模拟器上跑（本机有多台设备时用 `adb -s emulator-XXXX` 定向）。这个任务结束时会卸载被测包。
+- 真机实测不卸载应用，也不执行 `adb uninstall`、`pm clear`、`-wipe-data`。角色、聊天和密钥都在这台机器上。覆盖安装用 `adb install -r -t`，装完用 `am instrument` 跑指定测试类。测试库用单独文件名，不动用户的 `mistbell.db`。
 - 新行为都要配单测。
 
 ## 质量门
