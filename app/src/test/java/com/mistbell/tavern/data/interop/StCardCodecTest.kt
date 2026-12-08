@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.Base64
 
 /**
  * 角色卡读写闭环：写进去再读出来，字段不能丢。
@@ -55,6 +56,65 @@ class StCardCodecTest {
         assertNull(StCardCodec.read(PngCodec.write(emptyList(), SEED)))
     }
 
+    @Test
+    fun writesCardDataAsBase64InTextChunks() {
+        val bytes = StCardCodec.write(sampleCard())
+
+        val bodies = rawTextBodies(bytes)
+
+        assertEquals(listOf(StCardCodec.CHUNK_V2, StCardCodec.CHUNK_V3), bodies.keys.toList())
+        val v2 = String(Base64.getDecoder().decode(bodies.getValue(StCardCodec.CHUNK_V2)), Charsets.UTF_8)
+        val v3 = String(Base64.getDecoder().decode(bodies.getValue(StCardCodec.CHUNK_V3)), Charsets.UTF_8)
+        assertEquals(CardJson.buildV2(sampleCard()), v2)
+        assertEquals(CardJson.buildV3(sampleCard()), v3)
+    }
+
+    @Test
+    fun readsTavernStyleBase64Chunk() {
+        val json = CardJson.buildV2(sampleCard())
+        val base64 = Base64.getEncoder().encodeToString(json.toByteArray(Charsets.UTF_8))
+
+        val restored = StCardCodec.read(pngWithTextChunk(StCardCodec.CHUNK_V2, base64))
+
+        assertEquals("林岚", restored?.name)
+        assertEquals(listOf("fixture", "中文"), restored?.tags)
+    }
+
+    @Test
+    fun stillReadsPlainJsonChunkFromOlderBuilds() {
+        val bytes = pngWithTextChunk(StCardCodec.CHUNK_V2, CardJson.buildV2(sampleCard()))
+
+        assertEquals("林岚", StCardCodec.read(bytes)?.name)
+    }
+
+    @Test
+    fun writeKeepsTheGivenImageAndReplacesItsCardChunks() {
+        val image =
+            pngWithRawChunks(
+                listOf(
+                    "IHDR" to headerChunk(512, 768),
+                    "IDAT" to byteArrayOf(9, 8, 7),
+                    "tEXt" to textChunkData(StCardCodec.CHUNK_V2, "old card"),
+                    "IEND" to ByteArray(0),
+                ),
+            )
+
+        val bytes = StCardCodec.write(sampleCard(), image)
+
+        assertEquals(512 to 768, ihdrSize(bytes))
+        assertEquals(byteArrayOf(9, 8, 7).toList(), chunksOf(bytes).first { it.first == "IDAT" }.second.toList())
+        assertEquals(listOf(StCardCodec.CHUNK_V2, StCardCodec.CHUNK_V3), PngCodec.readTextChunks(bytes).keys.toList())
+        assertEquals("林岚", StCardCodec.read(bytes)?.name)
+    }
+
+    @Test
+    fun writeFallsBackToPlaceholderWhenImageIsUnusable() {
+        val bytes = StCardCodec.write(sampleCard(), "not a png".toByteArray())
+
+        assertEquals(PLACEHOLDER_SIZE to PLACEHOLDER_SIZE, ihdrSize(bytes))
+        assertEquals("林岚", StCardCodec.read(bytes)?.name)
+    }
+
     private fun sampleCard() =
         CharacterCard(
             name = "林岚",
@@ -68,5 +128,6 @@ class StCardCodecTest {
 
     private companion object {
         const val SEED = 11
+        const val PLACEHOLDER_SIZE = 64
     }
 }

@@ -1,6 +1,7 @@
 package com.mistbell.tavern.di
 
 import android.content.Context
+import com.mistbell.tavern.data.avatar.AvatarStore
 import com.mistbell.tavern.data.local.AppDatabase
 import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.repository.ChatRepository
@@ -10,6 +11,7 @@ import com.mistbell.tavern.data.repository.WorldBookRepository
 import com.mistbell.tavern.data.secure.KeystoreSecretStore
 import com.mistbell.tavern.data.secure.SecretStore
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -22,6 +24,9 @@ class AppContainer(context: Context) {
     private val appContext: Context = context.applicationContext
 
     val database: AppDatabase by lazy { AppDatabase.build(appContext) }
+
+    /** 立绘放应用私有目录里的文件，不进库（见 AvatarStore 的说明）。 */
+    val avatarStore: AvatarStore by lazy { AvatarStore(File(appContext.filesDir, AVATAR_DIR)) }
 
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(database.settingsDao()) }
 
@@ -57,5 +62,6 @@ class AppContainer(context: Context) {
     private companion object {
         const val CONNECT_TIMEOUT_SECONDS = 30L
         const val NO_TIMEOUT_MILLIS = 0L
+        const val AVATAR_DIR = "avatars"
     }
 }

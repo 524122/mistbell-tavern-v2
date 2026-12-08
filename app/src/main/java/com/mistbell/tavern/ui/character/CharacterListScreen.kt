@@ -66,6 +66,7 @@ fun CharacterListScreen(
                     CharacterListViewModel(
                         container.characterRepository,
                         container.worldBookRepository,
+                        container.avatarStore,
                     )
                 },
         )

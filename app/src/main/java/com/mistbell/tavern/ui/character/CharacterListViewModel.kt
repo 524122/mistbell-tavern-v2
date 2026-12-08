@@ -4,8 +4,10 @@ import android.content.ContentResolver
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mistbell.tavern.data.avatar.AvatarStore
 import com.mistbell.tavern.data.interop.CardJson
 import com.mistbell.tavern.data.interop.CardParser
+import com.mistbell.tavern.data.interop.PngCodec
 import com.mistbell.tavern.data.interop.StCardCodec
 import com.mistbell.tavern.data.interop.WorldBookParser
 import com.mistbell.tavern.data.local.entity.CharacterEntity
@@ -24,6 +26,7 @@ import kotlinx.coroutines.launch
 class CharacterListViewModel(
     private val characterRepository: CharacterRepository,
     private val worldBookRepository: WorldBookRepository,
+    private val avatarStore: AvatarStore,
 ) : ViewModel() {
     val characters: StateFlow<List<CharacterEntity>> =
         characterRepository.observeAll()
@@ -54,6 +57,10 @@ class CharacterListViewModel(
                         updatedAt = now,
                     ),
                 )
+            // 原卡是 PNG 就把整张图留下来：导出时只换卡数据文本块，立绘才不会被占位图顶掉。
+            if (PngCodec.isPng(bytes)) {
+                avatarStore.write(characterId, bytes)
+            }
             // 卡里内嵌的世界书物化进独立表：之后的触发、注入与导出都以表为准。
             val book = card.characterBook?.let { WorldBookParser.parse(it) }
             worldBookRepository.replaceForCharacter(characterId, book)
@@ -63,11 +70,14 @@ class CharacterListViewModel(
     fun exportBytes(characterId: Long): ByteArray? {
         val entity = characters.value.firstOrNull { it.id == characterId }
         val card = entity?.let { CardParser.parse(it.cardJson) }
-        return card?.let { StCardCodec.write(it) }
+        return card?.let { StCardCodec.write(it, avatarStore.read(characterId)) }
     }
 
     fun delete(characterId: Long) {
-        viewModelScope.launch { characterRepository.delete(characterId) }
+        viewModelScope.launch {
+            characterRepository.delete(characterId)
+            avatarStore.delete(characterId)
+        }
     }
 
     fun clearImportError() {
