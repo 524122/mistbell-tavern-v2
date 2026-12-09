@@ -1,0 +1,249 @@
+package com.mistbell.tavern.host
+
+import com.mistbell.tavern.capability.HistoryLine
+import com.mistbell.tavern.capability.KnownFact
+import com.mistbell.tavern.capability.MemoryPrompt
+import com.mistbell.tavern.capability.RecallLines
+import com.mistbell.tavern.core.Effect
+import com.mistbell.tavern.core.TurnEvent
+import com.mistbell.tavern.core.TurnMachine
+import com.mistbell.tavern.core.TurnState
+import com.mistbell.tavern.data.interop.CharacterCard
+import com.mistbell.tavern.data.local.entity.MessageRole
+import com.mistbell.tavern.data.local.entity.ProviderEntity
+import com.mistbell.tavern.data.memory.ExtractBatch
+import com.mistbell.tavern.data.memory.FactStatus
+import com.mistbell.tavern.data.prompt.InjectionTrace
+import com.mistbell.tavern.data.prompt.LedgerView
+import com.mistbell.tavern.data.prompt.MacroContext
+import com.mistbell.tavern.data.prompt.PromptAssembly
+import com.mistbell.tavern.data.prompt.PromptBuilder
+import com.mistbell.tavern.data.prompt.PromptRequest
+import com.mistbell.tavern.network.LlmClient
+import com.mistbell.tavern.network.LlmMessage
+import com.mistbell.tavern.network.LlmRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+/** 一轮发送要的输入。历史在外壳里现读，不让界面把快照传来传去。 */
+data class SendRequest(
+    val conversationId: Long,
+    val characterId: Long,
+    val card: CharacterCard,
+    val text: String,
+)
+
+/** 一轮的结果。出错时 trace 为空，界面保留上一次的溯源。 */
+data class SendOutcome(
+    val trace: InjectionTrace? = null,
+    val error: String? = null,
+)
+
+/**
+ * 跑一轮对话。
+ *
+ * 状态怎么转由 [TurnMachine] 决定，这里只执行它列出的副作用。
+ * 取消时已经收到的回复仍然落库，不回滚用户刚写进去的那句。
+ */
+class TurnRunner(
+    val host: TurnHost,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
+    private val extractor = PhaseExtractor(host, scope, clock)
+
+    suspend fun send(
+        request: SendRequest,
+        onExtracted: suspend () -> Unit = {},
+        onPartial: (String) -> Unit,
+    ): SendOutcome {
+        val provider = host.providers.firstEnabled() ?: error(NO_PROVIDER)
+        val draft = Draft(request, provider, assemble(request, provider))
+        var errorMessage: String? = null
+        try {
+            drive(draft, onPartial, onExtracted)
+        } catch (error: CancellationException) {
+            if (draft.userId != 0L) withContext(NonCancellable) { saveSettled(draft, onExtracted) }
+            throw error
+        } catch (error: IOException) {
+            enqueueIfDue(draft, onExtracted)
+            errorMessage = error.message
+        } catch (error: IllegalStateException) {
+            enqueueIfDue(draft, onExtracted)
+            errorMessage = error.message
+        }
+        if (errorMessage != null) return SendOutcome(error = errorMessage)
+        val messages = host.chat.listMessages(request.conversationId)
+        return SendOutcome(trace = LedgerView.trace(draft.assembly.ledger, messages))
+    }
+
+    private suspend fun drive(
+        draft: Draft,
+        onPartial: (String) -> Unit,
+        onExtracted: suspend () -> Unit,
+    ) {
+        apply(draft, TurnEvent.Start(draft.assembly.ledger.digest), onPartial, onExtracted)
+        apply(draft, TurnEvent.CallModel, onPartial, onExtracted)
+        apply(draft, TurnEvent.Finish(DONE), onPartial, onExtracted)
+        apply(draft, TurnEvent.Persist, onPartial, onExtracted)
+    }
+
+    private suspend fun apply(
+        draft: Draft,
+        event: TurnEvent,
+        onPartial: (String) -> Unit,
+        onExtracted: suspend () -> Unit,
+    ) {
+        val step = TurnMachine.reduce(draft.state, event)
+        draft.state = step.state
+        step.effects.forEach { effect -> runEffect(draft, effect, onPartial, onExtracted) }
+    }
+
+    private suspend fun runEffect(
+        draft: Draft,
+        effect: Effect,
+        onPartial: (String) -> Unit,
+        onExtracted: suspend () -> Unit,
+    ) {
+        when (effect) {
+            Effect.PERSIST_USER ->
+                draft.userId =
+                    host.chat.appendMessage(
+                        conversationId = draft.request.conversationId,
+                        role = MessageRole.USER,
+                        content = draft.request.text,
+                        createdAt = clock(),
+                    )
+            Effect.CALL_MODEL -> stream(draft, client(draft.provider), onPartial)
+            Effect.PERSIST_ASSISTANT -> saveSettled(draft, onExtracted)
+            Effect.PERSIST_LEDGER -> saveSettled(draft, onExtracted)
+            Effect.ENQUEUE_PHASE -> saveSettled(draft, onExtracted)
+        }
+    }
+
+    private suspend fun stream(
+        draft: Draft,
+        client: LlmClient,
+        onPartial: (String) -> Unit,
+    ) {
+        val request = LlmRequest(draft.assembly.messages.map { LlmMessage(it.role, it.content) })
+        client.stream(request).collect { chunk ->
+            if (!chunk.done) {
+                draft.partial += chunk.content
+                onPartial(draft.partial)
+                draft.state = TurnMachine.reduce(draft.state, TurnEvent.Chunk(chunk.content)).state
+            }
+        }
+    }
+
+    private suspend fun saveSettled(
+        draft: Draft,
+        onExtracted: suspend () -> Unit,
+    ) {
+        if (draft.assistantId == 0L) {
+            draft.assistantId =
+                host.chat.appendMessage(
+                    conversationId = draft.request.conversationId,
+                    role = MessageRole.ASSISTANT,
+                    content = draft.partial,
+                    traceJson = draft.assembly.trace.toJson(),
+                    createdAt = clock(),
+                )
+        }
+        if (!draft.ledgerSaved) {
+            host.ledgers.save(
+                conversationId = draft.request.conversationId,
+                turnId = draft.userId,
+                ledger = draft.assembly.ledger,
+                variantMessageId = draft.assistantId,
+                createdAt = clock(),
+            )
+            draft.ledgerSaved = true
+        }
+        enqueueIfDue(draft, onExtracted)
+    }
+
+    private suspend fun enqueueIfDue(
+        draft: Draft,
+        onExtracted: suspend () -> Unit,
+    ) {
+        if (draft.userId == 0L || draft.enqueued) return
+        val messages = host.chat.listMessages(draft.request.conversationId)
+        val batch = ExtractBatch.latest(messages) ?: return
+        draft.enqueued = true
+        extractor.enqueue(
+            ExtractJob(
+                conversationId = draft.request.conversationId,
+                batch = batch,
+                turnId = draft.userId,
+                onDone = onExtracted,
+            ),
+        )
+    }
+
+    private suspend fun assemble(
+        request: SendRequest,
+        provider: ProviderEntity,
+    ): PromptAssembly {
+        val history = host.chat.listActivePath(request.conversationId)
+        val enabled = host.chat.conversation(request.conversationId)?.memoryEnabled == true
+        val stored = if (enabled) host.memories.listAll(request.conversationId) else emptyList()
+        val bound = host.bindings.worldBookId(request.conversationId)
+        val book = bound?.let { host.books.getById(it) } ?: host.books.getForCharacter(request.characterId)
+        val visible = stored.filter { it.status != FactStatus.SUPERSEDED }
+        return PromptBuilder.build(
+            PromptRequest(
+                card = request.card,
+                history = history,
+                userInput = request.text,
+                macros = MacroContext.of(request.card, host.settings.getUserName()),
+                worldBook = book,
+                contextTokens = provider.contextTokens,
+                memory =
+                    MemoryPrompt(
+                        enabled = enabled,
+                        facts =
+                            visible.map { fact ->
+                                KnownFact(fact.id, fact.type, fact.subject, fact.objectText, fact.rawText)
+                            },
+                        recall = RecallLines.from(history.map { HistoryLine(it.id, it.role, it.content) }),
+                        excludedMessageIds =
+                            stored
+                                .filter { it.status == FactStatus.SUPERSEDED }
+                                .mapNotNull { it.sourceMessageId }
+                                .toSet(),
+                    ),
+            ),
+        )
+    }
+
+    private fun client(provider: ProviderEntity): LlmClient {
+        val apiKey = host.providers.apiKey(provider.id)
+        if (apiKey.isNullOrBlank()) error(NO_KEY)
+        return LlmClient(host.httpClient, provider.baseUrl, provider.model, apiKey)
+    }
+
+    private class Draft(
+        val request: SendRequest,
+        val provider: ProviderEntity,
+        val assembly: PromptAssembly,
+    ) {
+        var state: TurnState = TurnState.Idle
+        var partial: String = ""
+        var userId: Long = 0
+        var assistantId: Long = 0
+        var ledgerSaved: Boolean = false
+        var enqueued: Boolean = false
+    }
+
+    private companion object {
+        const val NO_PROVIDER = "还没有配置模型提供商，先去设置里加一个。"
+        const val NO_KEY = "这个提供商还没有填 API key。"
+        const val DONE = "done"
+    }
+}

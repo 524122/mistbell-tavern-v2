@@ -48,8 +48,20 @@ class SettingsRepository(private val dao: SettingsDao) {
 
     private suspend fun storedUserName(): String? = getString(KEY_USER_NAME)?.takeIf { it.isNotBlank() }
 
+    /**
+     * 新会话要不要开记忆。
+     *
+     * 键写成 "0" 才关。没存过、或写成别的值，都开。
+     * 已经存在的会话不读这个键，避免设置一改就把旧对话翻开。
+     */
+    suspend fun memoryEnabledByDefault(): Boolean = getString(KEY_MEMORY) != OFF
+
     companion object {
         const val KEY_USER_NAME = "user_name"
+
+        const val KEY_MEMORY = "memory_enabled"
+
+        private const val OFF = "0"
 
         /** 默认昵称：与酒馆默认 persona 名一致（这一条没在真实酒馆里核实）。 */
         const val DEFAULT_USER_NAME = "User"

@@ -6,6 +6,8 @@ package com.mistbell.tavern.network
 data class LlmRequest(
     val messages: List<LlmMessage>,
     val temperature: Float? = null,
+    /** 评测录制时关掉思考。日常对话不传，请求体里也就没有这个字段。 */
+    val disableThinking: Boolean = false,
 )
 
 /**

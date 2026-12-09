@@ -134,6 +134,8 @@ class RealPortraitRoundTripTest {
     private class FakeWorldBookDao : WorldBookDao {
         override suspend fun getByCharacter(characterId: Long): WorldBookEntity? = null
 
+        override suspend fun getById(id: Long): WorldBookEntity? = null
+
         override suspend fun upsert(entity: WorldBookEntity): Long = 1
 
         override suspend fun deleteByCharacter(characterId: Long) = Unit

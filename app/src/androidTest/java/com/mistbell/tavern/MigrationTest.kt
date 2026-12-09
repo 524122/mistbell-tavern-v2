@@ -148,6 +148,54 @@ class MigrationTest {
         return AppDatabase.build(context, ASSIGN_DB)
     }
 
+    @Test
+    fun migratesFromVersion4To5ChainsMessagesAndBindsWorldBook() {
+        val created = helper.createDatabase(MEMORY_DB, 4)
+        created.execSQL(
+            "INSERT INTO characters (`id`, `name`, `card_json`, `created_at`, `updated_at`) " +
+                "VALUES (1, '店员', '{}', 1, 1)",
+        )
+        created.execSQL(
+            "INSERT INTO conversations (`id`, `character_id`, `title`, `created_at`, `updated_at`) " +
+                "VALUES (1, 1, '夜谈', 1, 1)",
+        )
+        created.execSQL(
+            "INSERT INTO messages (`id`, `conversation_id`, `role`, `content`, `created_at`) " +
+                "VALUES (1, 1, 'user', '早', 10)",
+        )
+        created.execSQL(
+            "INSERT INTO messages (`id`, `conversation_id`, `role`, `content`, `created_at`) " +
+                "VALUES (2, 1, 'assistant', '嗯', 11)",
+        )
+        created.execSQL(
+            "INSERT INTO world_books (`id`, `character_id`, `book_json`, `created_at`, `updated_at`) " +
+                "VALUES (1, 1, '{}', 1, 1)",
+        )
+        created.close()
+
+        val migrated = helper.runMigrationsAndValidate(MEMORY_DB, 5, true, Migrations.MIGRATION_4_5)
+
+        migrated.query("SELECT parent_id FROM messages WHERE id = 1").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(0))
+        }
+        migrated.query("SELECT parent_id FROM messages WHERE id = 2").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(1, cursor.getInt(0))
+        }
+        migrated.query("SELECT active_leaf_message_id, memory_enabled FROM conversations WHERE id = 1").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(2, cursor.getInt(0))
+            assertTrue(cursor.isNull(1))
+        }
+        migrated.query("SELECT kind, ref_id, enabled FROM bindings").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("world_book", cursor.getString(0))
+            assertEquals(1, cursor.getInt(1))
+            assertEquals(1, cursor.getInt(2))
+        }
+    }
+
     private fun insertOldLibrary(database: SupportSQLiteDatabase) {
         database.execSQL(
             "INSERT INTO characters (`id`, `name`, `card_json`, `created_at`, `updated_at`) " +
@@ -226,6 +274,7 @@ class MigrationTest {
     private companion object {
         const val TEST_DB = "migration-test.db"
         const val ASSIGN_DB = "portrait-assign.db"
+        const val MEMORY_DB = "memory-migration.db"
         const val LIN_ID = 1L
         const val PORTRAIT_KEY = "portrait-key"
         const val OTHER_KEY = "other-key"
