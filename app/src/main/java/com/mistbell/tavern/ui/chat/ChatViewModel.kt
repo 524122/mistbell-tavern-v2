@@ -2,6 +2,9 @@ package com.mistbell.tavern.ui.chat
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mistbell.tavern.capability.PlayRow
+import com.mistbell.tavern.capability.PlaySheet
+import com.mistbell.tavern.capability.SkillCheck
 import com.mistbell.tavern.core.Phase
 import com.mistbell.tavern.data.interop.CardParser
 import com.mistbell.tavern.data.interop.CharacterCard
@@ -13,6 +16,8 @@ import com.mistbell.tavern.data.prompt.InjectionTrace
 import com.mistbell.tavern.data.prompt.LedgerView
 import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.story.StoryOptions
+import com.mistbell.tavern.host.PlayAction
+import com.mistbell.tavern.host.PlayActions
 import com.mistbell.tavern.host.SendRequest
 import com.mistbell.tavern.host.TurnRunner
 import kotlinx.coroutines.CancellationException
@@ -33,6 +38,8 @@ data class ChatUiState(
     val characterName: String = "",
     val messages: List<MessageEntity> = emptyList(),
     val memories: List<MemoryFact> = emptyList(),
+    val playRows: List<PlayRow> = emptyList(),
+    val checkText: String? = null,
     val input: String = "",
     val streamingText: String = "",
     val trace: InjectionTrace? = null,
@@ -107,6 +114,24 @@ class ChatViewModel(
         job?.cancel()
     }
 
+    /** 玩家写入或发起检定。模型回复不会走到这里。 */
+    fun play(action: PlayAction) {
+        if (conversationId == 0L || _state.value.sending) return
+        val seed = conversationId xor _state.value.messages.size.toLong()
+        viewModelScope.launch {
+            val error =
+                PlayActions.run(
+                    store = runner.host.play,
+                    conversationId = conversationId,
+                    action = action,
+                    seed = seed,
+                    now = System.currentTimeMillis(),
+                )
+            if (error != null) _state.update { it.copy(error = error) }
+            refreshMemories()
+        }
+    }
+
     /** 锁定之后，抽取不能把这条作废。再点一次解开。 */
     fun lock(id: Long) {
         viewModelScope.launch {
@@ -144,7 +169,15 @@ class ChatViewModel(
 
     private suspend fun refreshMemories() {
         val memories = runner.host.memories.listVisible(conversationId)
-        _state.update { it.copy(memories = memories) }
+        val cells = runner.host.play.cells(conversationId)
+        val check = runner.host.play.latestCheck(conversationId)
+        _state.update {
+            it.copy(
+                memories = memories,
+                playRows = PlaySheet.rows(cells),
+                checkText = check?.let(SkillCheck::prose),
+            )
+        }
     }
 
     private suspend fun openTrace() {

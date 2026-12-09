@@ -35,6 +35,7 @@ import com.mistbell.tavern.data.memory.MemoryFact
 import com.mistbell.tavern.data.prompt.InjectionTrace
 import com.mistbell.tavern.data.story.StoryOptions
 import com.mistbell.tavern.di.AppContainer
+import com.mistbell.tavern.host.PlayAction
 import com.mistbell.tavern.ui.viewModelFactory
 
 /**
@@ -77,6 +78,13 @@ fun ChatScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
+            PlayHud(
+                rows = state.playRows,
+                checkText = state.checkText,
+                enabled = !state.sending,
+                onWrite = { path, value -> viewModel.play(PlayAction.Write(path, value)) },
+                onProbe = { viewModel.play(PlayAction.Probe) },
+            )
             MessageList(
                 state = state,
                 onChoose = { label ->

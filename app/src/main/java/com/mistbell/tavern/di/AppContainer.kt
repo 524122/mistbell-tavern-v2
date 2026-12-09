@@ -9,6 +9,7 @@ import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.LedgerRepository
 import com.mistbell.tavern.data.repository.MemoryRepository
+import com.mistbell.tavern.data.repository.PlayRepository
 import com.mistbell.tavern.data.repository.ProviderRepository
 import com.mistbell.tavern.data.repository.RoomTransactionRunner
 import com.mistbell.tavern.data.repository.SettingsRepository
@@ -60,6 +61,8 @@ class AppContainer(context: Context) {
         MemoryRepository(database.memoryDao(), transactions = RoomTransactionRunner(database))
     }
 
+    val playRepository: PlayRepository by lazy { PlayRepository(database.playDao()) }
+
     val bindingRepository: BindingRepository by lazy { BindingRepository(database.bindingDao()) }
 
     val ledgerRepository: LedgerRepository by lazy { LedgerRepository(database.ledgerDao()) }
@@ -80,6 +83,7 @@ class AppContainer(context: Context) {
                 bindings = bindingRepository,
                 ledgers = ledgerRepository,
                 httpClient = httpClient,
+                play = playRepository,
             ),
             appScope,
         )

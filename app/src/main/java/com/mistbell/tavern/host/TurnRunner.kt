@@ -3,6 +3,7 @@ package com.mistbell.tavern.host
 import com.mistbell.tavern.capability.HistoryLine
 import com.mistbell.tavern.capability.KnownFact
 import com.mistbell.tavern.capability.MemoryPrompt
+import com.mistbell.tavern.capability.PlayPrompt
 import com.mistbell.tavern.capability.RecallLines
 import com.mistbell.tavern.core.Effect
 import com.mistbell.tavern.core.TurnEvent
@@ -248,6 +249,11 @@ class TurnRunner(
                                 .mapNotNull { it.sourceMessageId }
                                 .toSet(),
                         activeMessageIds = history.map { it.id }.toSet(),
+                    ),
+                play =
+                    PlayPrompt(
+                        cells = host.play.cells(request.conversationId),
+                        check = host.play.latestCheck(request.conversationId),
                     ),
             ),
         )

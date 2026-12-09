@@ -10,6 +10,8 @@ private const val ORDER_CHARACTER = 20
 private const val ORDER_AFTER_CHAR = 30
 private const val ORDER_SYSTEM = 40
 private const val ORDER_EXAMPLE = 60
+private const val ORDER_STATE = 70
+private const val ORDER_CHECK = 72
 private const val ORDER_MEMORY = 75
 private const val ORDER_HISTORY = 80
 private const val ORDER_POST_HISTORY = 90
@@ -23,6 +25,8 @@ enum class Slot(
     AFTER_CHAR(ORDER_AFTER_CHAR),
     SYSTEM(ORDER_SYSTEM),
     EXAMPLE(ORDER_EXAMPLE),
+    STATE(ORDER_STATE),
+    CHECK(ORDER_CHECK),
     MEMORY(ORDER_MEMORY),
     HISTORY(ORDER_HISTORY),
     POST_HISTORY(ORDER_POST_HISTORY),
