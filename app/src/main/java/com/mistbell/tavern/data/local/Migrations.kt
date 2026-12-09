@@ -8,4 +8,6 @@ package com.mistbell.tavern.data.local
  */
 object Migrations {
     val MIGRATION_1_2 = Migration1To2()
+
+    val MIGRATION_2_3 = Migration2To3()
 }

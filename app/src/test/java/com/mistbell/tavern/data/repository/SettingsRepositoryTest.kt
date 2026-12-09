@@ -59,6 +59,28 @@ class SettingsRepositoryTest {
         }
 
     @Test
+    fun userNameFallsBackToDefault() =
+        runTest {
+            val repository = SettingsRepository(FakeSettingsDao())
+
+            assertEquals(SettingsRepository.DEFAULT_USER_NAME, repository.getUserName())
+            assertEquals(SettingsRepository.DEFAULT_USER_NAME, repository.observeUserName().first())
+        }
+
+    @Test
+    fun storesTrimmedUserNameAndClearsBlank() =
+        runTest {
+            val repository = SettingsRepository(FakeSettingsDao())
+
+            repository.setUserName("  旅人  ")
+            assertEquals("旅人", repository.getUserName())
+
+            repository.setUserName("   ")
+            assertEquals(SettingsRepository.DEFAULT_USER_NAME, repository.getUserName())
+            assertNull(repository.getString(SettingsRepository.KEY_USER_NAME))
+        }
+
+    @Test
     fun removeRestoresDefault() =
         runTest {
             val repository = SettingsRepository(FakeSettingsDao(mapOf("k" to "v")))

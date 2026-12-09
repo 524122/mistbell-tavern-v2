@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mistbell.tavern.data.local.AppDatabase
 import com.mistbell.tavern.data.local.Migrations
+import com.mistbell.tavern.data.local.entity.ProviderEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,6 +42,36 @@ class MigrationTest {
             assertEquals("simple", cursor.getString(0))
         }
         migrated.query("SELECT COUNT(*) FROM characters").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(0))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migratesFromVersion2To3() {
+        val created = helper.createDatabase(TEST_DB, 2)
+        created.execSQL(
+            "INSERT INTO characters (`id`, `name`, `card_json`, `created_at`, `updated_at`) " +
+                "VALUES (1, '林岚', '{}', 0, 0)",
+        )
+        created.execSQL(
+            "INSERT INTO providers (`id`, `name`, `base_url`, `model`, `enabled`, `created_at`) " +
+                "VALUES (1, '测试', 'https://example.invalid/v1', 'test-model', 1, 0)",
+        )
+        created.close()
+
+        val migrated = helper.runMigrationsAndValidate(TEST_DB, 3, true, Migrations.MIGRATION_2_3)
+
+        migrated.query("SELECT name FROM characters WHERE id = 1").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("林岚", cursor.getString(0))
+        }
+        migrated.query("SELECT context_tokens FROM providers WHERE id = 1").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(ProviderEntity.DEFAULT_CONTEXT_TOKENS, cursor.getInt(0))
+        }
+        migrated.query("SELECT COUNT(*) FROM world_books").use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals(0, cursor.getInt(0))
         }

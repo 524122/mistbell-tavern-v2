@@ -19,9 +19,10 @@
 - `app/src/main/java/com/mistbell/tavern/` — 全部源码（包名 `com.mistbell.tavern`）
   - `data/local/` — Room：`AppDatabase`、entity、dao、`Migrations`
   - `data/repository/` — 数据仓库（角色、聊天、提供商）
-  - `data/interop/` — ST 卡格式：PNG 编解码、卡解析与导出
+  - `data/interop/` — ST 卡格式：PNG 编解码、卡解析与导出、世界书解析与规范化导出
+  - `data/worldbook/` — 世界书触发匹配（关键词、次键门控、概率、扫描深度）与 token 预算
   - `data/secure/` — `SecretStore`：敏感值放 Android Keystore
-  - `data/prompt/` — 提示词装配与注入溯源
+  - `data/prompt/` — 提示词装配、注入溯源与宏渲染
   - `network/` — 自研 `LlmClient`（SSE 流式）
   - `di/` — `AppContainer` 手工依赖注入
   - `ui/` — Compose 页面（角色列表/编辑、聊天、设置）与 ViewModel；`ui/theme/` 主题
@@ -62,6 +63,7 @@
 - `docs/legacy/` 只读。`FOUNDATION.md` 的互通格式要点当规格用，不要顺手"修正"。
 - 密钥分两处，都不入库：评测与录制走环境变量（`MISTBELL_EVAL_*`）；应用内的提供商 key 走 `data/secure/SecretStore`（Android Keystore），不落 Room。`local.properties`、`*.db`、`*.keystore`、`.e2e/` 已在 `.gitignore`。
 - `AndroidManifest.xml` 里 `allowBackup="false"` 是有意的：数据只留在本机。
+- `usesCleartextTraffic="true"` 也是有意的：用户常把模型服务放在本机或局域网的 `http://` 地址上，targetSdk ≥ 28 默认禁止明文会直接连不上。代价是明文流量不加密，别为了"更安全"把它去掉。
 
 ## 分支与提交
 

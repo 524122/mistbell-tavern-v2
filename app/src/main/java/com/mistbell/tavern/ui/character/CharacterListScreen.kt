@@ -61,7 +61,13 @@ fun CharacterListScreen(
 ) {
     val viewModel: CharacterListViewModel =
         viewModel(
-            factory = viewModelFactory { CharacterListViewModel(container.characterRepository) },
+            factory =
+                viewModelFactory {
+                    CharacterListViewModel(
+                        container.characterRepository,
+                        container.worldBookRepository,
+                    )
+                },
         )
     val characters by viewModel.characters.collectAsStateWithLifecycle()
     val importError by viewModel.importError.collectAsStateWithLifecycle()

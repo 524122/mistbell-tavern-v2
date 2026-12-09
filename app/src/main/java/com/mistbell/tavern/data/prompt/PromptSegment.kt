@@ -31,4 +31,11 @@ data class PromptSegment(
     val kind: SegmentKind,
     val text: String,
     val tokens: Int,
+    /**
+     * false = 命中了却没进提示词（例如被世界书预算挤掉）。
+     *
+     * 溯源里照样留一段：否则用户只会看到"这条没出现"，
+     * 分不清是关键词没命中，还是被预算挤掉了。
+     */
+    val injected: Boolean = true,
 )

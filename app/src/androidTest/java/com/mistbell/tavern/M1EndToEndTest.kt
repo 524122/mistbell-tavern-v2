@@ -11,7 +11,9 @@ import com.mistbell.tavern.data.local.AppDatabase
 import com.mistbell.tavern.data.local.Migrations
 import com.mistbell.tavern.data.local.entity.CharacterEntity
 import com.mistbell.tavern.data.local.entity.MessageRole
+import com.mistbell.tavern.data.prompt.MacroContext
 import com.mistbell.tavern.data.prompt.PromptBuilder
+import com.mistbell.tavern.data.prompt.PromptRequest
 import com.mistbell.tavern.data.prompt.SegmentKind
 import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.repository.ChatRepository
@@ -71,7 +73,15 @@ class M1EndToEndTest {
             assertNotNull(stored)
             val storedCard = CardParser.parse(stored?.cardJson.orEmpty())
             assertNotNull(storedCard)
-            val assembly = PromptBuilder.build(storedCard ?: card, emptyList(), "在吗")
+            val assembly =
+                PromptBuilder.build(
+                    PromptRequest(
+                        card = storedCard ?: card,
+                        history = emptyList(),
+                        userInput = "在吗",
+                        macros = MacroContext.of(storedCard ?: card, "旅人"),
+                    ),
+                )
 
             val server = MockWebServer()
             server.start()

@@ -9,11 +9,13 @@ import com.mistbell.tavern.data.local.dao.ConversationDao
 import com.mistbell.tavern.data.local.dao.MessageDao
 import com.mistbell.tavern.data.local.dao.ProviderDao
 import com.mistbell.tavern.data.local.dao.SettingsDao
+import com.mistbell.tavern.data.local.dao.WorldBookDao
 import com.mistbell.tavern.data.local.entity.CharacterEntity
 import com.mistbell.tavern.data.local.entity.ConversationEntity
 import com.mistbell.tavern.data.local.entity.MessageEntity
 import com.mistbell.tavern.data.local.entity.ProviderEntity
 import com.mistbell.tavern.data.local.entity.SettingEntity
+import com.mistbell.tavern.data.local.entity.WorldBookEntity
 
 /**
  * Room 数据库。
@@ -29,8 +31,9 @@ import com.mistbell.tavern.data.local.entity.SettingEntity
         ProviderEntity::class,
         ConversationEntity::class,
         MessageEntity::class,
+        WorldBookEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,12 +47,14 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun messageDao(): MessageDao
 
+    abstract fun worldBookDao(): WorldBookDao
+
     companion object {
         const val NAME = "mistbell.db"
 
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, NAME)
-                .addMigrations(Migrations.MIGRATION_1_2)
+                .addMigrations(Migrations.MIGRATION_1_2, Migrations.MIGRATION_2_3)
                 .build()
     }
 }

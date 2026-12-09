@@ -6,6 +6,7 @@ import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.ProviderRepository
 import com.mistbell.tavern.data.repository.SettingsRepository
+import com.mistbell.tavern.data.repository.WorldBookRepository
 import com.mistbell.tavern.data.secure.KeystoreSecretStore
 import com.mistbell.tavern.data.secure.SecretStore
 import okhttp3.OkHttpClient
@@ -25,6 +26,10 @@ class AppContainer(context: Context) {
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(database.settingsDao()) }
 
     val characterRepository: CharacterRepository by lazy { CharacterRepository(database.characterDao()) }
+
+    val worldBookRepository: WorldBookRepository by lazy {
+        WorldBookRepository(database.worldBookDao())
+    }
 
     val chatRepository: ChatRepository by lazy {
         ChatRepository(database.conversationDao(), database.messageDao())

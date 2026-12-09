@@ -52,6 +52,8 @@ fun ChatScreen(
                         container.characterRepository,
                         container.chatRepository,
                         container.providerRepository,
+                        container.worldBookRepository,
+                        container.settingsRepository,
                         container.httpClient,
                     )
                 },

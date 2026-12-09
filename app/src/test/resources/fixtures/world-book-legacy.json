@@ -1,0 +1,24 @@
+{
+  "name": "独立世界书",
+  "entries": {
+    "7": {
+      "uid": 7,
+      "key": "雨",
+      "keysecondary": "",
+      "comment": "老字段",
+      "content": "下雨时书店的屋檐会滴水。",
+      "constant": false,
+      "disable": false,
+      "insertion_order": 10,
+      "position": 0,
+      "probability": 100
+    },
+    "9": {
+      "key": ["灯", "台灯"],
+      "content": "台灯是黄铜的。",
+      "constant": true,
+      "disable": true,
+      "insertion_order": 20
+    }
+  }
+}
