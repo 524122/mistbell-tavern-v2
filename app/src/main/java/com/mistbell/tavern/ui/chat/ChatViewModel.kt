@@ -12,6 +12,7 @@ import com.mistbell.tavern.data.memory.MemoryFact
 import com.mistbell.tavern.data.prompt.InjectionTrace
 import com.mistbell.tavern.data.prompt.LedgerView
 import com.mistbell.tavern.data.repository.CharacterRepository
+import com.mistbell.tavern.data.story.StoryOptions
 import com.mistbell.tavern.host.SendRequest
 import com.mistbell.tavern.host.TurnRunner
 import kotlinx.coroutines.CancellationException
@@ -84,7 +85,7 @@ class ChatViewModel(
                 val outcome =
                     try {
                         runner.send(request, onExtracted = { refreshMemories() }) { partial ->
-                            _state.update { it.copy(streamingText = partial) }
+                            _state.update { it.copy(streamingText = StoryOptions.parse(partial).prose) }
                         }
                     } catch (error: CancellationException) {
                         _state.update { it.copy(streamingText = "", sending = false) }

@@ -4,6 +4,7 @@ import com.mistbell.tavern.core.Contribution
 import com.mistbell.tavern.core.Piece
 import com.mistbell.tavern.core.Slot
 import com.mistbell.tavern.data.prompt.PromptRoles
+import com.mistbell.tavern.data.story.StoryOptions
 
 /** 角色卡上的设定、系统提示、示例和后置指令。空字段不贡献。 */
 object CardContributor {
@@ -17,9 +18,17 @@ object CardContributor {
                 Slot.EXAMPLE to MacroRenderer.render(card.exampleMessage, input.macros),
                 Slot.POST_HISTORY to MacroRenderer.render(card.postHistoryInstructions, input.macros),
             )
-        return rendered.mapNotNull { (slot, text) ->
-            if (text.isBlank()) null else contribution(slot, label(slot), source, kind(slot), text)
-        }
+        val fromCard =
+            rendered.mapNotNull { (slot, text) ->
+                if (text.isBlank()) null else contribution(slot, label(slot), source, kind(slot), text)
+            }
+        val guide =
+            Contribution(
+                Slot.POST_HISTORY,
+                GUIDE_ORDER,
+                Piece("可选推进", "宿主", "POST_HISTORY", StoryOptions.GUIDE, PromptRoles.SYSTEM),
+            )
+        return fromCard + guide
     }
 
     private fun persona(input: AssemblyInput): String {
@@ -55,4 +64,6 @@ object CardContributor {
             Slot.POST_HISTORY -> "POST_HISTORY"
             else -> "CHARACTER"
         }
+
+    private const val GUIDE_ORDER = 1
 }

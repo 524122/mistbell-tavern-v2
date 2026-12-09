@@ -19,6 +19,7 @@ import com.mistbell.tavern.data.memory.FactUpdate
 import com.mistbell.tavern.data.memory.MemoryFact
 import com.mistbell.tavern.data.prompt.PromptRoles
 import com.mistbell.tavern.data.prompt.TokenEstimator
+import com.mistbell.tavern.data.story.StoryOptions
 import com.mistbell.tavern.network.LlmClient
 import com.mistbell.tavern.network.LlmMessage
 import kotlinx.coroutines.CancellationException
@@ -84,7 +85,10 @@ class PhaseExtractor(
         client: LlmClient,
         job: ExtractJob,
     ): List<MemoryFact> {
-        val dialogue = job.batch.joinToString("\n") { message -> message.role + ": " + message.content }
+        val dialogue =
+            job.batch.joinToString("\n") { message ->
+                StoryOptions.dialogueLine(message.role, message.content)
+            }
         val output =
             ModelText.collect(
                 client,

@@ -33,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mistbell.tavern.data.memory.FactStatus
 import com.mistbell.tavern.data.memory.MemoryFact
 import com.mistbell.tavern.data.prompt.InjectionTrace
+import com.mistbell.tavern.data.story.StoryOptions
 import com.mistbell.tavern.di.AppContainer
 import com.mistbell.tavern.ui.viewModelFactory
 
@@ -76,7 +77,14 @@ fun ChatScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
-            MessageList(state = state, modifier = Modifier.weight(1f))
+            MessageList(
+                state = state,
+                onChoose = { label ->
+                    viewModel.onInputChange(label)
+                    viewModel.send()
+                },
+                modifier = Modifier.weight(1f),
+            )
             state.error?.let { ErrorBanner(it) }
             if (showMemory) MemoryPanel(memories = state.memories, onLock = viewModel::lock)
             if (showTrace) TracePanel(state.trace)
@@ -88,6 +96,7 @@ fun ChatScreen(
 @Composable
 private fun MessageList(
     state: ChatUiState,
+    onChoose: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -96,7 +105,14 @@ private fun MessageList(
         contentPadding = PaddingValues(16.dp),
     ) {
         items(state.messages, key = { it.id }) { message ->
-            MessageBubble(role = message.role, content = message.content)
+            val parsed = if (message.role == "assistant") StoryOptions.parse(message.content) else null
+            val latest = message.id == state.messages.lastOrNull()?.id && !state.sending
+            MessageBubble(
+                role = message.role,
+                content = parsed?.prose ?: message.content,
+                choices = if (latest && parsed != null && parsed.parsed) parsed.choices else emptyList(),
+                onChoose = onChoose,
+            )
         }
         if (state.streamingText.isNotEmpty()) {
             item { MessageBubble(role = "assistant", content = state.streamingText) }
@@ -108,11 +124,16 @@ private fun MessageList(
 private fun MessageBubble(
     role: String,
     content: String,
+    choices: List<String> = emptyList(),
+    onChoose: (String) -> Unit = {},
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(roleLabel(role), style = MaterialTheme.typography.labelMedium)
             Text(content, style = MaterialTheme.typography.bodyMedium)
+            choices.forEach { choice ->
+                OutlinedButton(onClick = { onChoose(choice) }) { Text(choice) }
+            }
         }
     }
 }

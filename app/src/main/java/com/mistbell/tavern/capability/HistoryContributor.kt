@@ -5,6 +5,7 @@ import com.mistbell.tavern.core.Fate
 import com.mistbell.tavern.core.Piece
 import com.mistbell.tavern.core.Slot
 import com.mistbell.tavern.data.prompt.PromptRoles
+import com.mistbell.tavern.data.story.StoryOptions
 
 /** 历史消息和本轮输入。历史不渲染宏。 */
 object HistoryContributor {
@@ -28,7 +29,7 @@ object HistoryContributor {
         return Contribution(
             Slot.HISTORY,
             index,
-            Piece("历史消息", "会话记录", "HISTORY", line.text, promptRole(line.role)),
+            Piece("历史消息", "会话记录", "HISTORY", StoryOptions.spoken(line.role, line.text), promptRole(line.role)),
             Fate(messageId = line.id),
         )
     }

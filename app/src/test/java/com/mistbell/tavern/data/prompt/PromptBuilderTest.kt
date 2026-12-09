@@ -7,6 +7,7 @@ import com.mistbell.tavern.data.interop.WorldBook
 import com.mistbell.tavern.data.interop.WorldBookEntry
 import com.mistbell.tavern.data.local.entity.MessageEntity
 import com.mistbell.tavern.data.local.entity.MessageRole
+import com.mistbell.tavern.data.story.StoryOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -30,10 +31,13 @@ class PromptBuilderTest {
                 SegmentKind.EXAMPLE,
                 SegmentKind.HISTORY,
                 SegmentKind.POST_HISTORY,
+                SegmentKind.POST_HISTORY,
                 SegmentKind.USER,
             ),
             kinds,
         )
+        val guide = assembly.trace.segments.last { it.kind == SegmentKind.POST_HISTORY }
+        assertEquals(StoryOptions.GUIDE, guide.text)
         assertEquals(PromptRoles.SYSTEM, assembly.messages.first().role)
         assertEquals(PromptRoles.USER, assembly.messages.last().role)
         assertEquals("在吗", assembly.messages.last().content)
@@ -43,7 +47,8 @@ class PromptBuilderTest {
     fun skipsEmptyCardFields() {
         val assembly = build(CharacterCard(name = "空白"), "你好", history = emptyList())
 
-        assertEquals(listOf(SegmentKind.USER), assembly.trace.segments.map { it.kind })
+        assertEquals(listOf(SegmentKind.POST_HISTORY, SegmentKind.USER), assembly.trace.segments.map { it.kind })
+        assertEquals(StoryOptions.GUIDE, assembly.trace.segments.first().text)
     }
 
     @Test

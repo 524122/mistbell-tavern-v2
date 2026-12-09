@@ -13,12 +13,14 @@ import com.mistbell.tavern.data.local.entity.MessageRole
 import com.mistbell.tavern.data.local.entity.ProviderEntity
 import com.mistbell.tavern.data.memory.ExtractBatch
 import com.mistbell.tavern.data.memory.FactStatus
+import com.mistbell.tavern.data.memory.MemorySwitch
 import com.mistbell.tavern.data.prompt.InjectionTrace
 import com.mistbell.tavern.data.prompt.LedgerView
 import com.mistbell.tavern.data.prompt.MacroContext
 import com.mistbell.tavern.data.prompt.PromptAssembly
 import com.mistbell.tavern.data.prompt.PromptBuilder
 import com.mistbell.tavern.data.prompt.PromptRequest
+import com.mistbell.tavern.data.story.StoryOptions
 import com.mistbell.tavern.network.LlmClient
 import com.mistbell.tavern.network.LlmMessage
 import com.mistbell.tavern.network.LlmRequest
@@ -163,6 +165,16 @@ class TurnRunner(
                 variantMessageId = draft.assistantId,
                 createdAt = clock(),
             )
+            val options = StoryOptions.parse(draft.partial)
+            if (options.attempted) {
+                host.ledgers.save(
+                    conversationId = draft.request.conversationId,
+                    turnId = draft.userId,
+                    ledger = StoryOptions.ledger(options),
+                    variantMessageId = draft.assistantId,
+                    createdAt = clock(),
+                )
+            }
             draft.ledgerSaved = true
         }
         enqueueIfDue(draft, onExtracted)
@@ -172,9 +184,14 @@ class TurnRunner(
         draft: Draft,
         onExtracted: suspend () -> Unit,
     ) {
-        if (draft.userId == 0L || draft.enqueued) return
-        val messages = host.chat.listMessages(draft.request.conversationId)
-        val batch = ExtractBatch.latest(messages) ?: return
+        // 关着的会话、以及迁移后开关仍为空的旧会话，都不排抽取，避免多打一次模型。
+        val enabled =
+            draft.userId != 0L &&
+                !draft.enqueued &&
+                MemorySwitch.on(host.chat.conversation(draft.request.conversationId)?.memoryEnabled)
+        val messages = if (enabled) host.chat.listMessages(draft.request.conversationId) else emptyList()
+        val batch = if (enabled) ExtractBatch.latest(messages) else null
+        if (batch == null) return
         draft.enqueued = true
         extractor.enqueue(
             ExtractJob(
@@ -191,7 +208,7 @@ class TurnRunner(
         provider: ProviderEntity,
     ): PromptAssembly {
         val history = host.chat.listActivePath(request.conversationId)
-        val enabled = host.chat.conversation(request.conversationId)?.memoryEnabled == true
+        val enabled = MemorySwitch.on(host.chat.conversation(request.conversationId)?.memoryEnabled)
         val stored = if (enabled) host.memories.listAll(request.conversationId) else emptyList()
         val bound = host.bindings.worldBookId(request.conversationId)
         val book = bound?.let { host.books.getById(it) } ?: host.books.getForCharacter(request.characterId)
@@ -211,7 +228,12 @@ class TurnRunner(
                             visible.map { fact ->
                                 KnownFact(fact.id, fact.type, fact.subject, fact.objectText, fact.rawText)
                             },
-                        recall = RecallLines.from(history.map { HistoryLine(it.id, it.role, it.content) }),
+                        recall =
+                            RecallLines.from(
+                                history.map { line ->
+                                    HistoryLine(line.id, line.role, StoryOptions.spoken(line.role, line.content))
+                                },
+                            ),
                         excludedMessageIds =
                             stored
                                 .filter { it.status == FactStatus.SUPERSEDED }

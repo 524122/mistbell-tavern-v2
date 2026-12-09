@@ -12,4 +12,7 @@ enum class Phase {
     MAIN,
     EXTRACT,
     LINK,
+
+    /** 主回复里的选项解析结果。不进提示词，只给回放数解析成功率。 */
+    OPTIONS,
 }
