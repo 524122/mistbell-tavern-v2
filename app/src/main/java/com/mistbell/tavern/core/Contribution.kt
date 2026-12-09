@@ -23,6 +23,11 @@ data class Fate(
     val included: Boolean = true,
     val dropNote: String? = null,
     val messageId: Long? = null,
+    /**
+     * 没注入时的账本决定。空着就是普通丢弃。
+     * 揭示和另一条分支要单独的值，不能和超预算混成同一种 dropped。
+     */
+    val decision: String? = null,
 )
 
 /** 一个贡献者交出来的一条。裁决器只看席位、顺序和有没有被丢掉。 */

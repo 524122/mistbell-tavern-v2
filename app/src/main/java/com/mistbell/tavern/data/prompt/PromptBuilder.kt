@@ -17,6 +17,7 @@ import com.mistbell.tavern.data.interop.WorldBook
 import com.mistbell.tavern.data.local.entity.MessageEntity
 import com.mistbell.tavern.data.local.entity.ProviderEntity
 import com.mistbell.tavern.data.worldbook.DropReason
+import com.mistbell.tavern.data.worldbook.WorldBookReveal
 
 /**
  * 一次装配的输入。
@@ -69,9 +70,7 @@ object PromptBuilder {
     private fun render(ordered: OrderedContributions): PromptAssembly {
         val collector = PromptCollector()
         buckets(ordered.included).forEach { bucket -> writeBucket(collector, bucket) }
-        ordered.dropped.forEach { item ->
-            collector.addDropped(DroppedEntry(bookEntry(item), reasonOf(item.fate.dropNote)))
-        }
+        ordered.dropped.forEach { item -> writeDropped(collector, item) }
         return PromptAssembly(collector.messages, InjectionTrace(collector.segments), LedgerView.main(ordered))
     }
 
@@ -111,12 +110,30 @@ object PromptBuilder {
         return head.piece.kind == WORLD_BOOK && item.piece.kind == WORLD_BOOK && head.slot == item.slot
     }
 
+    private fun writeDropped(
+        collector: PromptCollector,
+        item: Contribution,
+    ) {
+        val piece = item.piece
+        if (piece.kind == WORLD_BOOK) {
+            collector.addDropped(DroppedEntry(bookEntry(item), reasonOf(item.fate.dropNote)))
+        } else {
+            val note = item.fate.dropNote
+            val label = if (note.isNullOrBlank()) piece.label else piece.label + " · " + note
+            collector.addKeptOut(label, piece.source, SegmentKind.valueOf(piece.kind), piece.text)
+        }
+    }
+
     private fun bookEntry(item: Contribution): BookEntry {
         return BookEntry(item.piece.label, item.piece.source, item.piece.text, item.slot.name == "BEFORE_CHAR")
     }
 
     private fun reasonOf(note: String?): DropReason {
-        return if (note == OVER_BUDGET) DropReason.OVER_BUDGET else DropReason.STOPPED_AFTER_OVERFLOW
+        return when (note) {
+            OVER_BUDGET -> DropReason.OVER_BUDGET
+            WorldBookReveal.LABEL -> DropReason.NOT_REVEALED
+            else -> DropReason.STOPPED_AFTER_OVERFLOW
+        }
     }
 
     private const val WORLD_BOOK = "WORLD_BOOK"

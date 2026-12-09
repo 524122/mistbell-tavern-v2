@@ -2,9 +2,11 @@ package com.mistbell.tavern.capability
 
 import com.mistbell.tavern.core.Contribution
 import com.mistbell.tavern.core.Fate
+import com.mistbell.tavern.core.Ledgers
 import com.mistbell.tavern.core.Piece
 import com.mistbell.tavern.core.Slot
 import com.mistbell.tavern.data.interop.WorldBook
+import com.mistbell.tavern.data.interop.WorldBookEntry
 import com.mistbell.tavern.data.interop.WorldBookPosition
 import com.mistbell.tavern.data.prompt.PromptRoles
 import com.mistbell.tavern.data.prompt.TokenEstimator
@@ -15,6 +17,7 @@ import com.mistbell.tavern.data.worldbook.ScanMessage
 import com.mistbell.tavern.data.worldbook.WorldBookBudget
 import com.mistbell.tavern.data.worldbook.WorldBookMatch
 import com.mistbell.tavern.data.worldbook.WorldBookMatcher
+import com.mistbell.tavern.data.worldbook.WorldBookReveal
 import com.mistbell.tavern.data.worldbook.WorldBookScan
 
 /**
@@ -27,7 +30,9 @@ object WorldBookContributor {
 
     fun contribute(input: AssemblyInput): List<Contribution> {
         val book = input.worldBook ?: return emptyList()
-        val matches = WorldBookMatcher.match(book, scan(input))
+        val concealed = concealed(book, input)
+        val visible = book.copy(entries = book.entries.filter { it !in concealed })
+        val matches = WorldBookMatcher.match(visible, scan(input))
         val texts = matches.associate { it.entry to MacroRenderer.render(it.entry.content, input.macros) }
         val sized = matches.map { it.copy(tokens = TokenEstimator.estimate(texts.getValue(it.entry))) }
         val budget = WorldBookBudget.budgetTokens(input.tuning.contextTokens, book)
@@ -41,7 +46,44 @@ object WorldBookContributor {
                 val fate = Fate(included = false, dropNote = note(item))
                 entry(book, item.match, texts.getValue(item.match.entry), 0, fate)
             }
-        return included + dropped
+        return included + dropped + concealed.map { hidden(book, it, input) }
+    }
+
+    /**
+     * 还没揭示的条目不进匹配，也就不占预算。
+     * 当前这句玩家输入还没落进活跃路径：装配发生在落库之前，揭示从下一回合才生效。
+     */
+    private fun concealed(
+        book: WorldBook,
+        input: AssemblyInput,
+    ): List<WorldBookEntry> {
+        val messages = revealMessages(input)
+        return book.entries.filter { entry ->
+            entry.enabled && entry.content.isNotBlank() && !WorldBookReveal.revealed(entry, messages)
+        }
+    }
+
+    private fun revealMessages(input: AssemblyInput): List<ScanMessage> {
+        return input.history.map { line ->
+            ScanMessage(
+                name = speaker(line.role, input),
+                text = StoryOptions.spoken(line.role, line.text),
+                role = line.role,
+            )
+        }
+    }
+
+    private fun hidden(
+        book: WorldBook,
+        entry: WorldBookEntry,
+        input: AssemblyInput,
+    ): Contribution {
+        val text = MacroRenderer.render(entry.content, input.macros)
+        val source = "世界书：" + book.name.ifBlank { "未命名" } + " · 未揭示"
+        val piece = Piece("世界书", source, "WORLD_BOOK", text, PromptRoles.SYSTEM)
+        val fate = Fate(included = false, dropNote = WorldBookReveal.LABEL, decision = Ledgers.HIDDEN)
+        val slot = if (entry.position == WorldBookPosition.BEFORE_CHAR) Slot.BEFORE_CHAR else Slot.AFTER_CHAR
+        return Contribution(slot, 0, piece, fate)
     }
 
     private fun entry(
@@ -64,6 +106,7 @@ object WorldBookContributor {
         when (dropped.reason) {
             DropReason.OVER_BUDGET -> "超预算未注入"
             DropReason.STOPPED_AFTER_OVERFLOW -> "排在超预算条目之后未注入"
+            DropReason.NOT_REVEALED -> WorldBookReveal.LABEL
         }
 
     private fun scan(input: AssemblyInput): WorldBookScan {
@@ -76,7 +119,11 @@ object WorldBookContributor {
             }
         val history =
             input.history.map { line ->
-                ScanMessage(name = speaker(line.role, input), text = StoryOptions.spoken(line.role, line.text))
+                ScanMessage(
+                    name = speaker(line.role, input),
+                    text = StoryOptions.spoken(line.role, line.text),
+                    role = line.role,
+                )
             }
         return WorldBookScan(history + current)
     }

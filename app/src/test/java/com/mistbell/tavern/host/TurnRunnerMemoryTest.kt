@@ -80,6 +80,36 @@ class TurnRunnerMemoryTest {
     @Test
     fun openMemoryExtractsProseAndThePlayersChoice() = runTest { exercise(true) }
 
+    @Test
+    fun offPathUsersDoNotFillTheBatchOrClaimTheCurrentSource() =
+        runTest {
+            server.enqueue(sse("好。"))
+            val inserted = mutableListOf<MemoryEntity>()
+            val messages =
+                listOf(
+                    message(FIRST, "user", "你好"),
+                    message(SECOND, "assistant", "在的", parentId = FIRST),
+                    message(THIRD, "user", OFF_PATH, parentId = SECOND),
+                )
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val outcome =
+                    TurnRunner(
+                        host(true, messages, leafId = SECOND, insertedFacts = inserted),
+                        scope,
+                    ) { CLOCK }.send(request(), onPartial = {})
+                assertNull(outcome.error)
+                val main = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(main)
+                assertFalse(contents(main!!.body.readUtf8()).contains(OFF_PATH))
+                val extra = server.takeRequest(ABSENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNull(extra)
+                assertTrue(inserted.isEmpty())
+            } finally {
+                scope.cancel()
+            }
+        }
+
     private suspend fun exercise(memoryEnabled: Boolean?) {
         server.enqueue(sse("好。"))
         if (memoryEnabled == true) server.enqueue(sse("好。"))
@@ -118,13 +148,19 @@ class TurnRunnerMemoryTest {
             text = CHOSEN,
         )
 
-    private fun host(memoryEnabled: Boolean?): TurnHost {
+    private fun host(
+        memoryEnabled: Boolean?,
+        messages: List<MessageEntity> = seed(),
+        leafId: Long? = THIRD,
+        insertedFacts: MutableList<MemoryEntity> = mutableListOf(),
+    ): TurnHost {
         val conversation =
             ConversationEntity(
                 id = CONVERSATION,
                 characterId = CHARACTER,
                 createdAt = CLOCK,
                 updatedAt = CLOCK,
+                activeLeafMessageId = leafId,
                 memoryEnabled = memoryEnabled,
             )
         val provider =
@@ -136,11 +172,11 @@ class TurnRunnerMemoryTest {
                 createdAt = CLOCK,
             )
         return TurnHost(
-            chat = ChatRepository(FakeConversationDao(conversation), FakeMessageDao(seed())),
+            chat = ChatRepository(FakeConversationDao(conversation), FakeMessageDao(messages)),
             providers = ProviderRepository(FakeProviderDao(provider), FakeSecrets()),
             books = WorldBookRepository(FakeWorldBookDao(storedBook())),
             settings = SettingsRepository(FakeSettingsDao()),
-            memories = MemoryRepository(FakeMemoryDao()),
+            memories = MemoryRepository(FakeMemoryDao(insertedFacts)),
             bindings = BindingRepository(FakeBindingDao()),
             ledgers = LedgerRepository(FakeLedgerDao()),
             httpClient =
@@ -156,8 +192,8 @@ class TurnRunnerMemoryTest {
         val reply = PROSE + "\n" + StoryOptions.OPEN + "\n- " + REJECTED + "\n- " + CHOSEN + "\n```"
         return listOf(
             message(FIRST, "user", "你好"),
-            message(SECOND, "user", "我再看看"),
-            message(THIRD, "assistant", reply),
+            message(SECOND, "user", "我再看看", parentId = FIRST),
+            message(THIRD, "assistant", reply, parentId = SECOND),
         )
     }
 
@@ -165,7 +201,15 @@ class TurnRunnerMemoryTest {
         id: Long,
         role: String,
         content: String,
-    ) = MessageEntity(id = id, conversationId = CONVERSATION, role = role, content = content, createdAt = id)
+        parentId: Long? = null,
+    ) = MessageEntity(
+        id = id,
+        conversationId = CONVERSATION,
+        role = role,
+        content = content,
+        createdAt = id,
+        parentId = parentId,
+    )
 
     private fun storedBook(): WorldBookEntity {
         val book =
@@ -319,13 +363,18 @@ class TurnRunnerMemoryTest {
         }
     }
 
-    private class FakeMemoryDao : MemoryDao {
+    private class FakeMemoryDao(
+        private val inserted: MutableList<MemoryEntity> = mutableListOf(),
+    ) : MemoryDao {
         override suspend fun listByConversation(conversationId: Long): List<MemoryEntity> {
             check(conversationId != 0L)
-            return emptyList()
+            return inserted.filter { it.conversationId == conversationId }
         }
 
-        override suspend fun insert(entity: MemoryEntity): Long = error(entity.subject)
+        override suspend fun insert(entity: MemoryEntity): Long {
+            inserted += entity
+            return inserted.size.toLong()
+        }
 
         override suspend fun setStatus(
             id: Long,
@@ -350,6 +399,7 @@ class TurnRunnerMemoryTest {
         const val REJECTED = "去码头"
         const val DOCK = "码头很吵。"
         const val STAY = "人留了下来。"
+        const val OFF_PATH = "弃支去了码头"
         const val API_KEY = "sk-test"
         const val TIMEOUT_SECONDS = 2L
         const val PRESENT_WAIT_MS = 5000L

@@ -22,6 +22,8 @@ data class KnownFact(
     val subject: String,
     val objectText: String,
     val rawText: String,
+    /** 抽出这句话的那条消息。空表示旧数据说不清来源，仍算在当前路径上。 */
+    val sourceMessageId: Long? = null,
 )
 
 /** 可供「早先原句」召回的一条。fromEnd 为 0 表示历史里最新的一条。 */
@@ -41,6 +43,11 @@ data class MemoryPrompt(
     val facts: List<KnownFact> = emptyList(),
     val recall: List<RecallCandidate> = emptyList(),
     val excludedMessageIds: Set<Long> = emptySet(),
+    /**
+     * 活跃路径上的消息 id。空表示调用方没给路径，不过滤，避免把还没接上路径的测试全部变成泄漏。
+     * 宿主装配时总会带上，哪怕这条路径还没有消息。
+     */
+    val activeMessageIds: Set<Long>? = null,
 )
 
 /** 世界书预算和记忆预算共用的上下文长度。 */

@@ -185,11 +185,12 @@ class TurnRunner(
         onExtracted: suspend () -> Unit,
     ) {
         // 关着的会话、以及迁移后开关仍为空的旧会话，都不排抽取，避免多打一次模型。
+        // 批次只沿活跃路径数。整表凑满 3 条会把弃支算进来，事实又标成这批最后一条用户消息。
         val enabled =
             draft.userId != 0L &&
                 !draft.enqueued &&
                 MemorySwitch.on(host.chat.conversation(draft.request.conversationId)?.memoryEnabled)
-        val messages = if (enabled) host.chat.listMessages(draft.request.conversationId) else emptyList()
+        val messages = if (enabled) host.chat.listActivePath(draft.request.conversationId) else emptyList()
         val batch = if (enabled) ExtractBatch.latest(messages) else null
         if (batch == null) return
         draft.enqueued = true
@@ -226,7 +227,14 @@ class TurnRunner(
                         enabled = enabled,
                         facts =
                             visible.map { fact ->
-                                KnownFact(fact.id, fact.type, fact.subject, fact.objectText, fact.rawText)
+                                KnownFact(
+                                    id = fact.id,
+                                    type = fact.type,
+                                    subject = fact.subject,
+                                    objectText = fact.objectText,
+                                    rawText = fact.rawText,
+                                    sourceMessageId = fact.sourceMessageId,
+                                )
                             },
                         recall =
                             RecallLines.from(
@@ -239,6 +247,7 @@ class TurnRunner(
                                 .filter { it.status == FactStatus.SUPERSEDED }
                                 .mapNotNull { it.sourceMessageId }
                                 .toSet(),
+                        activeMessageIds = history.map { it.id }.toSet(),
                     ),
             ),
         )

@@ -1,6 +1,7 @@
 package com.mistbell.tavern.data.prompt
 
 import com.mistbell.tavern.data.worldbook.DropReason
+import com.mistbell.tavern.data.worldbook.WorldBookReveal
 
 /** 一条世界书条目渲染后的样子：注入用 text，溯源用 label 与 source。 */
 internal data class BookEntry(
@@ -64,9 +65,20 @@ internal class PromptCollector {
             when (dropped.reason) {
                 DropReason.OVER_BUDGET -> "超预算未注入"
                 DropReason.STOPPED_AFTER_OVERFLOW -> "排在超预算条目之后未注入"
+                DropReason.NOT_REVEALED -> WorldBookReveal.LABEL
             }
         val item = dropped.entry
         segments += segmentOf(item.label + " · " + reason, item.source, SegmentKind.WORLD_BOOK, item.text, false)
+    }
+
+    /** 不是世界书预算丢掉的：记忆里来自另一条分支的事实走这里，种类保持原样。 */
+    fun addKeptOut(
+        label: String,
+        source: String,
+        kind: SegmentKind,
+        text: String,
+    ) {
+        segments += segmentOf(label, source, kind, text, false)
     }
 
     private fun segmentOf(

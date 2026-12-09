@@ -43,7 +43,7 @@ object LedgerView {
             kind = piece.kind,
             body =
                 LedgerBody(
-                    decision = if (item.fate.included) Ledgers.INCLUDED else Ledgers.DROPPED,
+                    decision = decisionOf(item),
                     tokens = TokenEstimator.estimate(piece.text),
                     textHash = Digest.sha256(piece.text),
                     messageId = item.fate.messageId,
@@ -51,6 +51,10 @@ object LedgerView {
                     source = piece.source,
                 ),
         )
+    }
+
+    private fun decisionOf(item: Contribution): String {
+        return if (item.fate.included) Ledgers.INCLUDED else item.fate.decision ?: Ledgers.DROPPED
     }
 
     private fun segmentOf(

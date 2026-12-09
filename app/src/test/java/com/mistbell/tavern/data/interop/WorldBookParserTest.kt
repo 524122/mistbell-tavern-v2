@@ -1,5 +1,6 @@
 package com.mistbell.tavern.data.interop
 
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -141,6 +142,71 @@ class WorldBookParserTest {
     }
 
     @Test
+    fun readsMistbellRevealAndKeepsItOnExport() {
+        val raw =
+            """
+            {
+              "entries": [{
+                "uid": 1,
+                "content": "谜底",
+                "keys": ["灯"],
+                "extensions": {
+                  "position": 1,
+                  "mistbell": {
+                    "visibility": "hidden",
+                    "reveal_keys": ["银铃", "/灯$/"],
+                    "reveal_by": "player",
+                    "note": "别提前说"
+                  }
+                }
+              }]
+            }
+            """.trimIndent()
+        val book = parsedBook(raw)
+        val entry = book.entries.single()
+
+        assertEquals(EntryVisibility.HIDDEN, entry.visibility)
+        assertEquals(listOf("银铃", "/灯$/"), entry.revealKeys)
+        assertEquals(RevealBy.PLAYER, entry.revealBy)
+
+        val exported = parsedBook(WorldBookJson.bookJson(book)).entries.single()
+        assertEquals(EntryVisibility.HIDDEN, exported.visibility)
+        assertEquals(listOf("银铃", "/灯$/"), exported.revealKeys)
+        assertEquals(RevealBy.PLAYER, exported.revealBy)
+        val mistbell = exported.extensionExtras?.get("mistbell") as JsonObject
+        assertEquals("别提前说", mistbell.jsonText("note"))
+    }
+
+    @Test
+    fun unmarkedEntryStaysKnownAndExportsWithoutMistbell() {
+        val raw = """{"entries":[{"uid":1,"content":"规矩","keys":["书店"]}]}"""
+        val entry = requireNotNull(WorldBookParser.parse(raw)).entries.single()
+
+        assertEquals(EntryVisibility.KNOWN, entry.visibility)
+        assertTrue(entry.revealKeys.isEmpty())
+        assertEquals(RevealBy.ANY, entry.revealBy)
+        assertFalse(WorldBookJson.bookJson(requireNotNull(WorldBookParser.parse(raw))).contains("mistbell"))
+    }
+
+    @Test
+    fun unknownVisibilityStaysKnown() {
+        val raw =
+            """
+            {
+              "entries": [{
+                "uid": 1,
+                "content": "x",
+                "extensions": {"mistbell": {"visibility": "secret", "reveal_by": "crowd"}}
+              }]
+            }
+            """.trimIndent()
+        val entry = requireNotNull(WorldBookParser.parse(raw)).entries.single()
+
+        assertEquals(EntryVisibility.KNOWN, entry.visibility)
+        assertEquals(RevealBy.ANY, entry.revealBy)
+    }
+
+    @Test
     fun readsProbabilityOfOneAsFraction() {
         val raw = """{"entries":[{"uid":1,"content":"x","extensions":{"probability":1}}]}"""
 
@@ -148,6 +214,8 @@ class WorldBookParserTest {
 
         assertEquals(1.0, book.entries[0].probability, TOLERANCE)
     }
+
+    private fun parsedBook(raw: String): WorldBook = requireNotNull(WorldBookParser.parse(raw))
 
     private fun cardBook(): WorldBook = parseFixture("character-book-v2.json")
 

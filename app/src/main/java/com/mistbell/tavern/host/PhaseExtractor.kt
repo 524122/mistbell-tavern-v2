@@ -10,6 +10,7 @@ import com.mistbell.tavern.core.PhaseDigest
 import com.mistbell.tavern.core.Slot
 import com.mistbell.tavern.data.local.entity.MessageEntity
 import com.mistbell.tavern.data.local.entity.MessageRole
+import com.mistbell.tavern.data.memory.BranchFacts
 import com.mistbell.tavern.data.memory.ExtractParser
 import com.mistbell.tavern.data.memory.ExtractPrompts
 import com.mistbell.tavern.data.memory.FactLifecycle
@@ -98,6 +99,7 @@ class PhaseExtractor(
                 ),
             )
         save(job, ledgerOf(Phase.EXTRACT, ExtractPrompts.EXTRACT, dialogue, output))
+        // 批次已是活跃路径。来源用其中最后一条用户消息，不能再去整表里找。
         val sourceId = job.batch.lastOrNull { it.role == MessageRole.USER.storageValue }?.id
         return ExtractParser.facts(output, sourceId)
     }
@@ -108,7 +110,11 @@ class PhaseExtractor(
         existing: List<MemoryFact>,
         update: FactUpdate,
     ) {
-        val facts = indexed(existing, update)
+        val activeIds = host.chat.listActivePath(job.conversationId).map { it.id }.toSet()
+        val facts =
+            indexed(existing, update).filter { fact ->
+                BranchFacts.keeps(fact.sourceMessageId, activeIds)
+            }
         if (facts.isEmpty()) return
         val lines =
             facts.mapIndexed { index, fact ->

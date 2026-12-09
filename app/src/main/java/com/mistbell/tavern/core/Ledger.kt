@@ -48,6 +48,12 @@ object Ledgers {
 
     const val DROPPED = "dropped"
 
+    /** 世界书条目在这条路径上还没揭示。 */
+    const val HIDDEN = "hidden"
+
+    /** 事实的来源消息不在活跃路径上。 */
+    const val INACTIVE = "inactive_branch"
+
     fun of(
         phase: Phase,
         promptDigest: String,
