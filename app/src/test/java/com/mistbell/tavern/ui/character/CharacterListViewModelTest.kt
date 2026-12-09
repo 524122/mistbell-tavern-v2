@@ -197,6 +197,8 @@ class CharacterListViewModelTest {
     private class UnusedWorldBookDao : WorldBookDao {
         override suspend fun getByCharacter(characterId: Long): WorldBookEntity? = null
 
+        override suspend fun getById(id: Long): WorldBookEntity? = null
+
         override suspend fun upsert(entity: WorldBookEntity): Long = 0
 
         override suspend fun deleteByCharacter(characterId: Long) = Unit

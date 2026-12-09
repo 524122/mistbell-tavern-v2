@@ -1,5 +1,7 @@
 package com.mistbell.tavern.data.prompt
 
+import com.mistbell.tavern.capability.KnownFact
+import com.mistbell.tavern.capability.MemoryPrompt
 import com.mistbell.tavern.data.interop.CharacterCard
 import com.mistbell.tavern.data.interop.WorldBook
 import com.mistbell.tavern.data.interop.WorldBookEntry
@@ -170,6 +172,45 @@ class PromptBuilderTest {
 
         assertTrue(assembly.messages.any { it.content == "常驻设定。" })
         assertTrue(assembly.trace.segments.first { it.kind == SegmentKind.WORLD_BOOK }.source.contains("常驻"))
+    }
+
+    @Test
+    fun emptyMemoryDoesNotChangeThePrompt() {
+        val baseline = build(sampleCard(), "在吗")
+        val enabled =
+            PromptBuilder.build(
+                PromptRequest(
+                    card = sampleCard(),
+                    history = history(),
+                    userInput = "在吗",
+                    macros = MacroContext.of(sampleCard(), USER_NAME),
+                    memory = MemoryPrompt(enabled = true),
+                ),
+            )
+
+        assertEquals(baseline.messages, enabled.messages)
+    }
+
+    @Test
+    fun enabledFactIsInjectedBeforeHistory() {
+        val assembly =
+            PromptBuilder.build(
+                PromptRequest(
+                    card = sampleCard(),
+                    history = history(),
+                    userInput = "书店还开着吗",
+                    macros = MacroContext.of(sampleCard(), USER_NAME),
+                    memory =
+                        MemoryPrompt(
+                            enabled = true,
+                            facts = listOf(KnownFact(1, "place", "店员", "书店", "店员在书店")),
+                        ),
+                ),
+            )
+        val kinds = assembly.trace.segments.map { it.kind }
+
+        assertTrue(kinds.indexOf(SegmentKind.MEMORY) < kinds.indexOf(SegmentKind.HISTORY))
+        assertTrue(assembly.messages.any { it.content.contains("店员在书店") })
     }
 
     private fun build(

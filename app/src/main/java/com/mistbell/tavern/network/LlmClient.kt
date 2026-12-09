@@ -71,6 +71,9 @@ class LlmClient(
             put("model", JsonPrimitive(model))
             put("stream", JsonPrimitive(true))
             request.temperature?.let { put("temperature", JsonPrimitive(it)) }
+            if (request.disableThinking) {
+                put("thinking", buildJsonObject { put("type", JsonPrimitive("disabled")) })
+            }
             put(
                 "messages",
                 JsonArray(

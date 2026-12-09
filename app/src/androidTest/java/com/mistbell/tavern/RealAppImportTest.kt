@@ -193,6 +193,8 @@ class RealAppImportTest {
     private class ThrowingWorldBookDao : WorldBookDao {
         override suspend fun getByCharacter(characterId: Long): WorldBookEntity? = null
 
+        override suspend fun getById(id: Long): WorldBookEntity? = null
+
         override suspend fun upsert(entity: WorldBookEntity): Long = throw IOException("disk full")
 
         override suspend fun deleteByCharacter(characterId: Long) {

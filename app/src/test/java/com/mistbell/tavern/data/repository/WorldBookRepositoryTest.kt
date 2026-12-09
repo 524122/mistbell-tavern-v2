@@ -22,6 +22,8 @@ class WorldBookRepositoryTest {
             return rows.firstOrNull { it.characterId == characterId }
         }
 
+        override suspend fun getById(id: Long): WorldBookEntity? = rows.firstOrNull { it.id == id }
+
         override suspend fun upsert(entity: WorldBookEntity): Long {
             val id = if (entity.id == 0L) nextId++ else entity.id
             rows.removeAll { it.id == id }

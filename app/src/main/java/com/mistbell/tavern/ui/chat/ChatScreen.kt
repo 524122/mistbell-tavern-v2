@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mistbell.tavern.data.memory.FactStatus
+import com.mistbell.tavern.data.memory.MemoryFact
 import com.mistbell.tavern.data.prompt.InjectionTrace
 import com.mistbell.tavern.di.AppContainer
 import com.mistbell.tavern.ui.viewModelFactory
@@ -50,16 +52,13 @@ fun ChatScreen(
                 viewModelFactory {
                     ChatViewModel(
                         container.characterRepository,
-                        container.chatRepository,
-                        container.providerRepository,
-                        container.worldBookRepository,
-                        container.settingsRepository,
-                        container.httpClient,
+                        container.turnRunner,
                     )
                 },
         )
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showTrace by remember { mutableStateOf(false) }
+    var showMemory by remember { mutableStateOf(false) }
     LaunchedEffect(characterId) { viewModel.load(characterId) }
 
     Scaffold(
@@ -67,7 +66,10 @@ fun ChatScreen(
             TopAppBar(
                 title = { Text(state.characterName.ifBlank { "对话" }) },
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
-                actions = { TextButton(onClick = { showTrace = !showTrace }) { Text("注入溯源") } },
+                actions = {
+                    TextButton(onClick = { showMemory = !showMemory }) { Text("记得 " + state.memories.size) }
+                    TextButton(onClick = { showTrace = !showTrace }) { Text("注入溯源") }
+                },
             )
         },
     ) { padding ->
@@ -76,6 +78,7 @@ fun ChatScreen(
         ) {
             MessageList(state = state, modifier = Modifier.weight(1f))
             state.error?.let { ErrorBanner(it) }
+            if (showMemory) MemoryPanel(memories = state.memories, onLock = viewModel::lock)
             if (showTrace) TracePanel(state.trace)
             InputBar(state = state, viewModel = viewModel)
         }
@@ -122,6 +125,37 @@ private fun ErrorBanner(message: String) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+@Composable
+private fun MemoryPanel(
+    memories: List<MemoryFact>,
+    onLock: (Long) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (memories.isEmpty()) {
+                Text("还没有记住的事。", style = MaterialTheme.typography.bodySmall)
+            } else {
+                memories.forEach { fact ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = fact.rawText.ifBlank { fact.subject + " " + fact.objectText },
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(onClick = { onLock(fact.id) }) {
+                            Text(if (fact.status == FactStatus.LOCKED) "已锁定" else "锁定")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

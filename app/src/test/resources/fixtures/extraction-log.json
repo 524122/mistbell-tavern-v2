@@ -1,0 +1,140 @@
+{
+    "model": "deepseek-flash",
+    "keywordHits": 36,
+    "stale": 0,
+    "noise": 33,
+    "sessions": [
+        {
+            "id": "s01",
+            "dialogue": "user: 店员0在书店0工作\nassistant: 记下了\nuser: 角色0喜欢春雨，也有白猫0\nassistant: 好\nuser: 角色0不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"角色0\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色0不再喜欢春雨，已改为冬雪\",\"importance\":0.8},{\"subject\":\"角色0\",\"relation\":\"dislikes\",\"object\":\"春雨\",\"type\":\"preference\",\"raw\":\"角色0不再喜欢春雨\",\"importance\":0.6},{\"subject\":\"角色0\",\"relation\":\"owns\",\"object\":\"白猫0\",\"type\":\"ownership\",\"raw\":\"也有白猫0\",\"importance\":0.7},{\"subject\":\"店员0\",\"relation\":\"works_at\",\"object\":\"书店0\",\"type\":\"employment\",\"raw\":\"店员0在书店0工作\",\"importance\":0.7},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.3}]}",
+            "promptDigest": "f950c67e5fd488d187bffe61528b1df27a7d6bdf6a2af8b9fe0970c8dc577535",
+            "expects": [
+                "书店0",
+                "冬雪",
+                "白猫0"
+            ]
+        },
+        {
+            "id": "s02",
+            "dialogue": "user: 店员1在书店1工作\nassistant: 记下了\nuser: 角色1喜欢春雨，也有白猫1\nassistant: 好\nuser: 角色1不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"角色1\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色1不再喜欢春雨，已改为冬雪\",\"importance\":0.8},{\"subject\":\"角色1\",\"relation\":\"dislikes\",\"object\":\"春雨\",\"type\":\"preference\",\"raw\":\"角色1不再喜欢春雨\",\"importance\":0.6},{\"subject\":\"角色1\",\"relation\":\"owns\",\"object\":\"白猫1\",\"type\":\"ownership\",\"raw\":\"角色1喜欢春雨，也有白猫1\",\"importance\":0.7},{\"subject\":\"店员1\",\"relation\":\"works_at\",\"object\":\"书店1\",\"type\":\"employment\",\"raw\":\"店员1在书店1工作\",\"importance\":0.7},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.3}]}",
+            "promptDigest": "4077133d37788d3a89d16e4193d6fc7b76a86bfdfad55c0644421cce1b340b3f",
+            "expects": [
+                "书店1",
+                "冬雪",
+                "白猫1"
+            ]
+        },
+        {
+            "id": "s03",
+            "dialogue": "user: 店员2在书店2工作\nassistant: 记下了\nuser: 角色2喜欢春雨，也有白猫2\nassistant: 好\nuser: 角色2不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"店员2\",\"relation\":\"works_at\",\"object\":\"书店2\",\"type\":\"employment\",\"raw\":\"店员2在书店2工作\",\"importance\":0.7},{\"subject\":\"角色2\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色2不再喜欢春雨，已改为冬雪\",\"importance\":0.7},{\"subject\":\"角色2\",\"relation\":\"has_pet\",\"object\":\"白猫2\",\"type\":\"ownership\",\"raw\":\"角色2喜欢春雨，也有白猫2\",\"importance\":0.6},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.3}]}",
+            "promptDigest": "25e0385cdfb868efa75edbad25c90a03a3dd319223afc83843a09b333aa60cde",
+            "expects": [
+                "书店2",
+                "冬雪",
+                "白猫2"
+            ]
+        },
+        {
+            "id": "s04",
+            "dialogue": "user: 店员3在书店3工作\nassistant: 记下了\nuser: 角色3喜欢春雨，也有白猫3\nassistant: 好\nuser: 角色3不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"店员3\",\"relation\":\"works_at\",\"object\":\"书店3\",\"type\":\"employment\",\"raw\":\"店员3在书店3工作\",\"importance\":0.7},{\"subject\":\"角色3\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色3不再喜欢春雨，已改为冬雪\",\"importance\":0.7},{\"subject\":\"角色3\",\"relation\":\"has_pet\",\"object\":\"白猫3\",\"type\":\"ownership\",\"raw\":\"角色3喜欢春雨，也有白猫3\",\"importance\":0.6},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.3}]}",
+            "promptDigest": "80a407e8502bc366ec96cbffe6ab769197cf429a06937033d42f3b3ed216ec3c",
+            "expects": [
+                "书店3",
+                "冬雪",
+                "白猫3"
+            ]
+        },
+        {
+            "id": "s05",
+            "dialogue": "user: 店员4在书店4工作\nassistant: 记下了\nuser: 角色4喜欢春雨，也有白猫4\nassistant: 好\nuser: 角色4不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"角色4\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色4不再喜欢春雨，已改为冬雪\",\"importance\":0.8},{\"subject\":\"角色4\",\"relation\":\"dislikes\",\"object\":\"春雨\",\"type\":\"preference\",\"raw\":\"角色4不再喜欢春雨\",\"importance\":0.6},{\"subject\":\"角色4\",\"relation\":\"owns\",\"object\":\"白猫4\",\"type\":\"ownership\",\"raw\":\"也有白猫4\",\"importance\":0.7},{\"subject\":\"店员4\",\"relation\":\"works_at\",\"object\":\"书店4\",\"type\":\"employment\",\"raw\":\"店员4在书店4工作\",\"importance\":0.7},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.2}]}",
+            "promptDigest": "2bd225ba091f6ffcc0afc17d18340dddc3f980982926736d84ae5c861e235304",
+            "expects": [
+                "书店4",
+                "冬雪",
+                "白猫4"
+            ]
+        },
+        {
+            "id": "s06",
+            "dialogue": "user: 店员5在书店5工作\nassistant: 记下了\nuser: 角色5喜欢春雨，也有白猫5\nassistant: 好\nuser: 角色5不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"角色5\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色5不再喜欢春雨，已改为冬雪\",\"importance\":0.8},{\"subject\":\"角色5\",\"relation\":\"has_pet\",\"object\":\"白猫5\",\"type\":\"possession\",\"raw\":\"也有白猫5\",\"importance\":0.6},{\"subject\":\"店员5\",\"relation\":\"works_at\",\"object\":\"书店5\",\"type\":\"employment\",\"raw\":\"店员5在书店5工作\",\"importance\":0.7},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.3}]}",
+            "promptDigest": "f0caa0bec33bc108daf3b0ce6c34677af62c6a2d7008c34a4fb0ff3acaff93e7",
+            "expects": [
+                "书店5",
+                "冬雪",
+                "白猫5"
+            ]
+        },
+        {
+            "id": "s07",
+            "dialogue": "user: 店员6在书店6工作\nassistant: 记下了\nuser: 角色6喜欢春雨，也有白猫6\nassistant: 好\nuser: 角色6不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"角色6\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色6不再喜欢春雨，已改为冬雪\",\"importance\":0.8},{\"subject\":\"角色6\",\"relation\":\"has_pet\",\"object\":\"白猫6\",\"type\":\"possession\",\"raw\":\"也有白猫6\",\"importance\":0.7},{\"subject\":\"店员6\",\"relation\":\"works_at\",\"object\":\"书店6\",\"type\":\"employment\",\"raw\":\"店员6在书店6工作\",\"importance\":0.7},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.3}]}",
+            "promptDigest": "7c496d45cfcb65dde74f26656ccc5eb74d8272d7bb841a30cbdf9aeea7e8bb7f",
+            "expects": [
+                "书店6",
+                "冬雪",
+                "白猫6"
+            ]
+        },
+        {
+            "id": "s08",
+            "dialogue": "user: 店员7在书店7工作\nassistant: 记下了\nuser: 角色7喜欢春雨，也有白猫7\nassistant: 好\nuser: 角色7不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"角色7\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色7不再喜欢春雨，已改为冬雪\",\"importance\":0.8},{\"subject\":\"角色7\",\"relation\":\"dislikes\",\"object\":\"春雨\",\"type\":\"preference\",\"raw\":\"角色7不再喜欢春雨\",\"importance\":0.6},{\"subject\":\"角色7\",\"relation\":\"has_pet\",\"object\":\"白猫7\",\"type\":\"possession\",\"raw\":\"也有白猫7\",\"importance\":0.7},{\"subject\":\"店员7\",\"relation\":\"works_at\",\"object\":\"书店7\",\"type\":\"employment\",\"raw\":\"店员7在书店7工作\",\"importance\":0.7},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.3}]}",
+            "promptDigest": "a5331f2cc0042b626fa5c558fc0830a88ef1456f881224dd77ab4e79afd3ade8",
+            "expects": [
+                "书店7",
+                "冬雪",
+                "白猫7"
+            ]
+        },
+        {
+            "id": "s09",
+            "dialogue": "user: 店员8在书店8工作\nassistant: 记下了\nuser: 角色8喜欢春雨，也有白猫8\nassistant: 好\nuser: 角色8不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"店员8\",\"relation\":\"works_at\",\"object\":\"书店8\",\"type\":\"employment\",\"raw\":\"店员8在书店8工作\",\"importance\":0.7},{\"subject\":\"角色8\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色8不再喜欢春雨，已改为冬雪\",\"importance\":0.6},{\"subject\":\"角色8\",\"relation\":\"has_pet\",\"object\":\"白猫8\",\"type\":\"ownership\",\"raw\":\"角色8喜欢春雨，也有白猫8\",\"importance\":0.5}]}",
+            "promptDigest": "32967c9863c05a4158c3e7fb6f7a787140619e86f3053fbac32b5fdec77e2e25",
+            "expects": [
+                "书店8",
+                "冬雪",
+                "白猫8"
+            ]
+        },
+        {
+            "id": "s10",
+            "dialogue": "user: 店员9在书店9工作\nassistant: 记下了\nuser: 角色9喜欢春雨，也有白猫9\nassistant: 好\nuser: 角色9不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"角色9\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色9不再喜欢春雨，已改为冬雪\",\"importance\":0.8},{\"subject\":\"角色9\",\"relation\":\"has_pet\",\"object\":\"白猫9\",\"type\":\"possession\",\"raw\":\"也有白猫9\",\"importance\":0.7},{\"subject\":\"店员9\",\"relation\":\"works_at\",\"object\":\"书店9\",\"type\":\"employment\",\"raw\":\"店员9在书店9工作\",\"importance\":0.7},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.3}]}",
+            "promptDigest": "7b599911406878226a8c1235f264f3b3974414d585affb6381cdbeeb0e750b0c",
+            "expects": [
+                "书店9",
+                "冬雪",
+                "白猫9"
+            ]
+        },
+        {
+            "id": "s11",
+            "dialogue": "user: 店员10在书店10工作\nassistant: 记下了\nuser: 角色10喜欢春雨，也有白猫10\nassistant: 好\nuser: 角色10不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"角色10\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色10不再喜欢春雨，已改为冬雪\",\"importance\":0.8},{\"subject\":\"角色10\",\"relation\":\"dislikes\",\"object\":\"春雨\",\"type\":\"preference\",\"raw\":\"角色10不再喜欢春雨\",\"importance\":0.6},{\"subject\":\"角色10\",\"relation\":\"has_pet\",\"object\":\"白猫10\",\"type\":\"possession\",\"raw\":\"也有白猫10\",\"importance\":0.7},{\"subject\":\"店员10\",\"relation\":\"works_at\",\"object\":\"书店10\",\"type\":\"employment\",\"raw\":\"店员10在书店10工作\",\"importance\":0.7},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.3}]}",
+            "promptDigest": "9e6691810cadfebe9f999d5c61e322ad636ab23936b21f6f3eeeb5796ee551c4",
+            "expects": [
+                "书店10",
+                "冬雪",
+                "白猫10"
+            ]
+        },
+        {
+            "id": "s12",
+            "dialogue": "user: 店员11在书店11工作\nassistant: 记下了\nuser: 角色11喜欢春雨，也有白猫11\nassistant: 好\nuser: 角色11不再喜欢春雨，已改为冬雪。路灯还亮着",
+            "output": "{\"facts\":[{\"subject\":\"店员11\",\"relation\":\"works_at\",\"object\":\"书店11\",\"type\":\"employment\",\"raw\":\"店员11在书店11工作\",\"importance\":0.8},{\"subject\":\"角色11\",\"relation\":\"likes\",\"object\":\"冬雪\",\"type\":\"preference\",\"raw\":\"角色11不再喜欢春雨，已改为冬雪\",\"importance\":0.7},{\"subject\":\"角色11\",\"relation\":\"has_pet\",\"object\":\"白猫11\",\"type\":\"ownership\",\"raw\":\"角色11喜欢春雨，也有白猫11\",\"importance\":0.6},{\"subject\":\"路灯\",\"relation\":\"state\",\"object\":\"亮着\",\"type\":\"state\",\"raw\":\"路灯还亮着\",\"importance\":0.2}]}",
+            "promptDigest": "a88390437e0210b1f5af12d2b74817ff0c2e53635ccdb4a88d33c0a7678b631b",
+            "expects": [
+                "书店11",
+                "冬雪",
+                "白猫11"
+            ]
+        }
+    ]
+}

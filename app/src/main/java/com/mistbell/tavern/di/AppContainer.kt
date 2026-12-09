@@ -4,14 +4,19 @@ import android.content.Context
 import com.mistbell.tavern.data.avatar.AvatarStore
 import com.mistbell.tavern.data.avatar.retainedPortraitKeys
 import com.mistbell.tavern.data.local.AppDatabase
+import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.repository.ChatRepository
+import com.mistbell.tavern.data.repository.LedgerRepository
+import com.mistbell.tavern.data.repository.MemoryRepository
 import com.mistbell.tavern.data.repository.ProviderRepository
 import com.mistbell.tavern.data.repository.RoomTransactionRunner
 import com.mistbell.tavern.data.repository.SettingsRepository
 import com.mistbell.tavern.data.repository.WorldBookRepository
 import com.mistbell.tavern.data.secure.KeystoreSecretStore
 import com.mistbell.tavern.data.secure.SecretStore
+import com.mistbell.tavern.host.TurnHost
+import com.mistbell.tavern.host.TurnRunner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +55,37 @@ class AppContainer(context: Context) {
     val chatRepository: ChatRepository by lazy {
         ChatRepository(database.conversationDao(), database.messageDao())
     }
+
+    val memoryRepository: MemoryRepository by lazy {
+        MemoryRepository(database.memoryDao(), transactions = RoomTransactionRunner(database))
+    }
+
+    val bindingRepository: BindingRepository by lazy { BindingRepository(database.bindingDao()) }
+
+    val ledgerRepository: LedgerRepository by lazy { LedgerRepository(database.ledgerDao()) }
+
+    /**
+     * 抽取放在应用级协程里。
+     *
+     * 离开聊天页会取消界面上的收集，但不能把还没写完的事实一起取消。
+     */
+    val turnRunner: TurnRunner by lazy {
+        TurnRunner(
+            TurnHost(
+                chat = chatRepository,
+                providers = providerRepository,
+                books = worldBookRepository,
+                settings = settingsRepository,
+                memories = memoryRepository,
+                bindings = bindingRepository,
+                ledgers = ledgerRepository,
+                httpClient = httpClient,
+            ),
+            appScope,
+        )
+    }
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val secretStore: SecretStore by lazy { KeystoreSecretStore(appContext) }
 

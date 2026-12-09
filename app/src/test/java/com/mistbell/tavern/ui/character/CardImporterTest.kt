@@ -523,6 +523,8 @@ class CardImporterTest {
             return rows.firstOrNull { it.characterId == characterId }
         }
 
+        override suspend fun getById(id: Long): WorldBookEntity? = rows.firstOrNull { it.id == id }
+
         override suspend fun upsert(entity: WorldBookEntity): Long {
             writes += 1
             beforeFailure?.invoke()

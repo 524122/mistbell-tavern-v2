@@ -19,13 +19,19 @@ import com.mistbell.tavern.data.prompt.InjectionTrace
 import com.mistbell.tavern.data.prompt.MacroContext
 import com.mistbell.tavern.data.prompt.MacroEngine
 import com.mistbell.tavern.data.prompt.SegmentKind
+import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.repository.ChatRepository
+import com.mistbell.tavern.data.repository.LedgerRepository
+import com.mistbell.tavern.data.repository.MemoryRepository
 import com.mistbell.tavern.data.repository.ProviderRepository
+import com.mistbell.tavern.data.repository.RoomTransactionRunner
 import com.mistbell.tavern.data.repository.SettingsRepository
 import com.mistbell.tavern.data.repository.WorldBookRepository
 import com.mistbell.tavern.data.secure.KeystoreSecretStore
 import com.mistbell.tavern.data.worldbook.WorldBookBudget
+import com.mistbell.tavern.host.TurnHost
+import com.mistbell.tavern.host.TurnRunner
 import com.mistbell.tavern.ui.character.CharacterListViewModel
 import com.mistbell.tavern.ui.chat.ChatViewModel
 import kotlinx.coroutines.delay
@@ -542,7 +548,12 @@ class RealCardImportTest {
 private class Rig(context: Context) {
     private val database =
         Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
-            .addMigrations(Migrations.MIGRATION_1_2, Migrations.MIGRATION_2_3, Migrations.MIGRATION_3_4)
+            .addMigrations(
+                Migrations.MIGRATION_1_2,
+                Migrations.MIGRATION_2_3,
+                Migrations.MIGRATION_3_4,
+                Migrations.MIGRATION_4_5,
+            )
             .build()
 
     val characterRepository = CharacterRepository(database.characterDao())
@@ -572,11 +583,22 @@ private class Rig(context: Context) {
         providerRepository.putApiKey(providerId, "sk-test")
         return ChatViewModel(
             characterRepository,
-            chatRepository,
-            providerRepository,
-            worldBookRepository,
-            settingsRepository,
-            OkHttpClient(),
+            TurnRunner(
+                TurnHost(
+                    chat = chatRepository,
+                    providers = providerRepository,
+                    books = worldBookRepository,
+                    settings = settingsRepository,
+                    memories =
+                        MemoryRepository(
+                            database.memoryDao(),
+                            transactions = RoomTransactionRunner(database),
+                        ),
+                    bindings = BindingRepository(database.bindingDao()),
+                    ledgers = LedgerRepository(database.ledgerDao()),
+                    httpClient = OkHttpClient(),
+                ),
+            ),
         )
     }
 

@@ -1,0 +1,27 @@
+package com.mistbell.tavern.host
+
+import com.mistbell.tavern.data.repository.BindingRepository
+import com.mistbell.tavern.data.repository.ChatRepository
+import com.mistbell.tavern.data.repository.LedgerRepository
+import com.mistbell.tavern.data.repository.MemoryRepository
+import com.mistbell.tavern.data.repository.ProviderRepository
+import com.mistbell.tavern.data.repository.SettingsRepository
+import com.mistbell.tavern.data.repository.WorldBookRepository
+import okhttp3.OkHttpClient
+
+/**
+ * 回合要用的依赖。
+ *
+ * 收成一个对象，是为了让 ViewModel 和回合外壳的构造参数停在阈值内。
+ * 外壳是唯一做副作用的地方：写库、调模型、排队抽取。
+ */
+data class TurnHost(
+    val chat: ChatRepository,
+    val providers: ProviderRepository,
+    val books: WorldBookRepository,
+    val settings: SettingsRepository,
+    val memories: MemoryRepository,
+    val bindings: BindingRepository,
+    val ledgers: LedgerRepository,
+    val httpClient: OkHttpClient,
+)

@@ -11,6 +11,9 @@ interface WorldBookDao {
     @Query("SELECT * FROM world_books WHERE character_id = :characterId LIMIT 1")
     suspend fun getByCharacter(characterId: Long): WorldBookEntity?
 
+    @Query("SELECT * FROM world_books WHERE id = :id")
+    suspend fun getById(id: Long): WorldBookEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: WorldBookEntity): Long
 

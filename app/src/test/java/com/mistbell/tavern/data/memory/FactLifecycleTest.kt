@@ -1,0 +1,78 @@
+package com.mistbell.tavern.data.memory
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 单值覆盖，多值并存；点名旧取值才作废那一条。锁定的不动。 */
+class FactLifecycleTest {
+    @Test
+    fun singleValueSupersedesADifferentObject() {
+        val old = fact(1, "店员", "works_at", "书店")
+        val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "店员", "works_at", "茶馆")))
+
+        assertEquals(listOf(1L), update.supersedeIds)
+        assertEquals("茶馆", update.inserts.single().objectText)
+    }
+
+    @Test
+    fun sameObjectIsARestatement() {
+        val old = fact(1, "店员", "works_at", "书店")
+        val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "店员", "works_at", "书店")))
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertTrue(update.inserts.isEmpty())
+    }
+
+    @Test
+    fun likesCoexistUntilTheOldObjectIsNamed() {
+        val old = fact(1, "角色", "likes", "春雨", "角色喜欢春雨")
+        val silent = FactLifecycle.integrate(listOf(old), listOf(fact(0, "角色", "likes", "冬雪", "喜欢冬雪")))
+        val named =
+            FactLifecycle.integrate(
+                listOf(old),
+                listOf(fact(0, "角色", "likes", "冬雪", "不再喜欢春雨，已改为冬雪")),
+            )
+
+        assertTrue(silent.supersedeIds.isEmpty())
+        assertEquals(1, silent.inserts.size)
+        assertEquals(listOf(1L), named.supersedeIds)
+    }
+
+    @Test
+    fun lockedRowStays() {
+        val old = fact(1, "店员", "works_at", "书店").copy(status = FactStatus.LOCKED)
+        val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "店员", "works_at", "茶馆")))
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertEquals("茶馆", update.inserts.single().objectText)
+    }
+
+    @Test
+    fun otherRelationDoesNotTouchOldRows() {
+        val old = fact(1, "路人", "other", "路灯")
+        val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "路人", "other", "月亮")))
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertEquals(1, update.inserts.size)
+    }
+
+    private fun fact(
+        id: Long,
+        subject: String,
+        relation: String,
+        objectText: String,
+        raw: String = subject + relation + objectText,
+    ): MemoryFact =
+        MemoryFact(
+            id = id,
+            subject = subject,
+            relation = relation,
+            objectText = objectText,
+            type = relation,
+            status = FactStatus.ACTIVE,
+            sourceMessageId = null,
+            rawText = raw,
+            importance = 1.0,
+        )
+}
