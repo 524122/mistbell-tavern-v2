@@ -32,3 +32,6 @@ keystore.properties
 
 # 本地实测取证产物不入库
 .e2e/
+
+# 本地页面草图，不入库
+/*.html
