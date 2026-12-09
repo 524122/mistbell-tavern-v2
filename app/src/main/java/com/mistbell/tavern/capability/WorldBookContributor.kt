@@ -8,6 +8,7 @@ import com.mistbell.tavern.data.interop.WorldBook
 import com.mistbell.tavern.data.interop.WorldBookPosition
 import com.mistbell.tavern.data.prompt.PromptRoles
 import com.mistbell.tavern.data.prompt.TokenEstimator
+import com.mistbell.tavern.data.story.StoryOptions
 import com.mistbell.tavern.data.worldbook.DropReason
 import com.mistbell.tavern.data.worldbook.DroppedMatch
 import com.mistbell.tavern.data.worldbook.ScanMessage
@@ -75,7 +76,7 @@ object WorldBookContributor {
             }
         val history =
             input.history.map { line ->
-                ScanMessage(name = speaker(line.role, input), text = line.text)
+                ScanMessage(name = speaker(line.role, input), text = StoryOptions.spoken(line.role, line.text))
             }
         return WorldBookScan(history + current)
     }
