@@ -80,5 +80,18 @@ object BuiltInPlay {
         }
     }
 
+    /** 界面上的名字。库存和提示词仍用原来的英文值。 */
+    fun choiceLabel(raw: String): String {
+        return when (raw) {
+            CALM -> "从容"
+            TENSE -> "紧绷"
+            TEA -> "茶"
+            LAMP -> "灯"
+            "true" -> "已点亮"
+            "false" -> "未点亮"
+            else -> raw
+        }
+    }
+
     fun key(path: String): StateKey? = keys.find { it.path == path }
 }

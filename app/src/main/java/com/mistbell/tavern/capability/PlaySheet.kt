@@ -1,6 +1,11 @@
 package com.mistbell.tavern.capability
 
-/** 界面上的一行。隐藏键仍给玩家看，只是不进提示词。 */
+/**
+ * 界面上的一行。隐藏键仍给玩家看，只是不进提示词。
+ *
+ * [settled] 为假表示库里还没有这一格，[value] 是默认值。
+ * 已经写下的 0 是当前值，不是没改过的默认 80。
+ */
 data class PlayRow(
     val path: String,
     val label: String,
@@ -11,6 +16,9 @@ data class PlayRow(
     val playerWritable: Boolean,
     val hidden: Boolean,
     val retired: Boolean,
+    val settled: Boolean,
+    val ruleOwned: Boolean,
+    val members: List<String> = emptyList(),
 )
 
 object PlaySheet {
@@ -28,6 +36,10 @@ object PlaySheet {
                 playerWritable = key.writer == StateWriter.PLAYER && cell?.locked != true && cell?.retired != true,
                 hidden = key.visibility == StateVisibility.PLAYER,
                 retired = cell?.retired == true,
+                // 没有单元格时仍显示默认值，但 settled 为假，界面才能说出「还没改过」。
+                settled = cell != null,
+                ruleOwned = key.writer == StateWriter.RULE,
+                members = key.members,
             )
         }
     }

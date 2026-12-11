@@ -8,8 +8,10 @@ import com.mistbell.tavern.core.Slot
 import com.mistbell.tavern.data.prompt.PromptRoles
 
 /**
- * 把可见状态和上一次判定放进提示词。
+ * 把可见状态和这一轮待叙述的判定放进提示词。
  *
+ * 调用方用 [PlayPrompt.include] 决定这一轮交不交，也决定 [PlayPrompt.check] 还要不要讲。
+ * 玩法开着但还没写过单元格时，可见键用默认值。
  * 只给玩家看的键记一笔未注入，不进消息。模型看不到，也就没法把它写回去。
  */
 object StateContributor {
@@ -21,7 +23,7 @@ object StateContributor {
 
     fun contribute(input: AssemblyInput): List<Contribution> {
         val play = input.play
-        if (play.cells.isEmpty() && play.check == null) return emptyList()
+        if (!play.include) return emptyList()
         val visible =
             Contribution(
                 Slot.STATE,
