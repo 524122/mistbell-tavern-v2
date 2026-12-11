@@ -53,6 +53,48 @@ class CheckNarrationTest {
     }
 
     @Test
+    fun placeholderInsideAnOptionStaysOutOfTheChoices() {
+        val reply = "你推开门。\n" + StoryOptions.OPEN + "\n- 进去\n- 离开" + token() + "\n```"
+        val settled = CheckNarration.settle(reply, check())
+        val parsed = StoryOptions.parse(settled)
+
+        assertTrue(parsed.parsed)
+        assertEquals(listOf("进去", "离开"), parsed.choices)
+        assertTrue(parsed.prose.endsWith(sentence()))
+        assertFalse(settled.contains("[[check:"))
+    }
+
+    @Test
+    fun sentenceCopiedTwiceIsKeptOnce() {
+        val copied = sentence() + "他又说了一遍：" + sentence()
+
+        assertEquals(sentence() + "他又说了一遍：", CheckNarration.settle(copied, check()))
+    }
+
+    @Test
+    fun wrongIdTokenIsDroppedAndTheProseStays() {
+        val reply = "你推开门。[[check:99]]然后呢？"
+
+        assertEquals("你推开门。然后呢？", CheckNarration.preview(reply, check()))
+        assertEquals("你推开门。然后呢？\n\n" + sentence(), CheckNarration.settle(reply, check()))
+    }
+
+    @Test
+    fun previewWithACopiedSentenceAndAPlaceholderShowsOne() {
+        val preview = CheckNarration.preview("你推开门。" + sentence() + token(), check())
+
+        assertEquals("你推开门。" + sentence(), preview)
+    }
+
+    @Test
+    fun partialKeepsAFinishedPlaceholderAsTheSentence() {
+        assertEquals("你推开门。" + sentence(), CheckNarration.partial("你推开门。" + token(), check()))
+        assertEquals("你推开门。", CheckNarration.partial("你推开门。[[check:1", check()))
+        assertTrue(CheckNarration.narrated("你推开门。" + sentence(), check()))
+        assertFalse(CheckNarration.narrated("你推开门。", check()))
+    }
+
+    @Test
     fun halfWrittenPlaceholderIsHiddenInPreview() {
         val preview = CheckNarration.preview("你推开门。[[check:1", check())
 
