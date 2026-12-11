@@ -61,7 +61,9 @@ class AppContainer(context: Context) {
         MemoryRepository(database.memoryDao(), transactions = RoomTransactionRunner(database))
     }
 
-    val playRepository: PlayRepository by lazy { PlayRepository(database.playDao()) }
+    val playRepository: PlayRepository by lazy {
+        PlayRepository(database.playDao(), RoomTransactionRunner(database))
+    }
 
     val bindingRepository: BindingRepository by lazy { BindingRepository(database.bindingDao()) }
 

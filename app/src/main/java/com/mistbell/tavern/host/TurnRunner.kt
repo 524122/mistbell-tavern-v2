@@ -52,6 +52,7 @@ data class SendOutcome(
  *
  * 状态怎么转由 [TurnMachine] 决定，这里只执行它列出的副作用。
  * 取消时已经收到的回复仍然落库，不回滚用户刚写进去的那句。
+ * 半截回复没有把判定说完，不消耗还在等待叙述的那一次。
  */
 class TurnRunner(
     val host: TurnHost,
@@ -66,7 +67,8 @@ class TurnRunner(
         onPartial: (String) -> Unit,
     ): SendOutcome {
         val provider = host.providers.firstEnabled() ?: error(NO_PROVIDER)
-        val draft = Draft(request, provider, assemble(request, provider))
+        val assembled = assemble(request, provider)
+        val draft = Draft(request, provider, assembled.prompt, assembled.narratedCheckId)
         var errorMessage: String? = null
         try {
             drive(draft, onPartial, onExtracted)
@@ -92,6 +94,8 @@ class TurnRunner(
     ) {
         apply(draft, TurnEvent.Start(draft.assembly.ledger.digest), onPartial, onExtracted)
         apply(draft, TurnEvent.CallModel, onPartial, onExtracted)
+        // 流能回到这里，说明模型正常结束，而不是玩家点了停止。
+        draft.streamCompleted = true
         apply(draft, TurnEvent.Finish(DONE), onPartial, onExtracted)
         apply(draft, TurnEvent.Persist, onPartial, onExtracted)
     }
@@ -178,6 +182,12 @@ class TurnRunner(
             }
             draft.ledgerSaved = true
         }
+        // 停下来的半截回复也会进这个函数，只为把已收到的文字留下。
+        // 判定要等模型正常说完、并且这段回复已经落库，才算被叙述过。
+        val narratedCheckId = draft.narratedCheckId
+        if (draft.streamCompleted && narratedCheckId != null) {
+            host.play.acknowledgePrompt(draft.request.conversationId, narratedCheckId)
+        }
         enqueueIfDue(draft, onExtracted)
     }
 
@@ -208,55 +218,79 @@ class TurnRunner(
     private suspend fun assemble(
         request: SendRequest,
         provider: ProviderEntity,
-    ): PromptAssembly {
+    ): Assembled {
         val history = host.chat.listActivePath(request.conversationId)
-        val enabled = MemorySwitch.on(host.chat.conversation(request.conversationId)?.memoryEnabled)
+        val conversation = host.chat.conversation(request.conversationId)
+        val enabled = MemorySwitch.on(conversation?.memoryEnabled)
         val stored = if (enabled) host.memories.listAll(request.conversationId) else emptyList()
         val bound = host.bindings.worldBookId(request.conversationId)
         val book = bound?.let { host.books.getById(it) } ?: host.books.getForCharacter(request.characterId)
         val visible = stored.filter { it.status != FactStatus.SUPERSEDED }
-        return PromptBuilder.build(
-            PromptRequest(
-                card = request.card,
-                history = history,
-                userInput = request.text,
-                macros = MacroContext.of(request.card, host.settings.getUserName()),
-                worldBook = book,
-                contextTokens = provider.contextTokens,
-                memory =
-                    MemoryPrompt(
-                        enabled = enabled,
-                        facts =
-                            visible.map { fact ->
-                                KnownFact(
-                                    id = fact.id,
-                                    type = fact.type,
-                                    subject = fact.subject,
-                                    objectText = fact.objectText,
-                                    rawText = fact.rawText,
-                                    sourceMessageId = fact.sourceMessageId,
-                                )
-                            },
-                        recall =
-                            RecallLines.from(
-                                history.map { line ->
-                                    HistoryLine(line.id, line.role, StoryOptions.spoken(line.role, line.content))
+        val sheet = playOf(request.conversationId, conversation?.playEnabled == true)
+        val prompt =
+            PromptBuilder.build(
+                PromptRequest(
+                    card = request.card,
+                    history = history,
+                    userInput = request.text,
+                    macros = MacroContext.of(request.card, host.settings.getUserName()),
+                    worldBook = book,
+                    contextTokens = provider.contextTokens,
+                    memory =
+                        MemoryPrompt(
+                            enabled = enabled,
+                            facts =
+                                visible.map { fact ->
+                                    KnownFact(
+                                        id = fact.id,
+                                        type = fact.type,
+                                        subject = fact.subject,
+                                        objectText = fact.objectText,
+                                        rawText = fact.rawText,
+                                        sourceMessageId = fact.sourceMessageId,
+                                    )
                                 },
-                            ),
-                        excludedMessageIds =
-                            stored
-                                .filter { it.status == FactStatus.SUPERSEDED }
-                                .mapNotNull { it.sourceMessageId }
-                                .toSet(),
-                        activeMessageIds = history.map { it.id }.toSet(),
-                    ),
-                play =
-                    PlayPrompt(
-                        cells = host.play.cells(request.conversationId),
-                        check = host.play.latestCheck(request.conversationId),
-                    ),
-            ),
-        )
+                            recall =
+                                RecallLines.from(
+                                    history.map { line ->
+                                        HistoryLine(line.id, line.role, StoryOptions.spoken(line.role, line.content))
+                                    },
+                                ),
+                            excludedMessageIds =
+                                stored
+                                    .filter { it.status == FactStatus.SUPERSEDED }
+                                    .mapNotNull { it.sourceMessageId }
+                                    .toSet(),
+                            activeMessageIds = history.map { it.id }.toSet(),
+                        ),
+                    play = sheet.prompt,
+                ),
+            )
+        return Assembled(prompt, sheet.narratedCheckId)
+    }
+
+    /**
+     * 玩法关着时交一份空的 [PlayPrompt]，也不记下判定 id。
+     *
+     * 最近一次判定留给界面。这里只在玩法开着时带还没叙述过的那一次。
+     * 关掉再打开，没讲过的判定仍可以进下一次回复。
+     */
+    private suspend fun playOf(
+        conversationId: Long,
+        enabled: Boolean,
+    ): PromptPlay {
+        val pending = if (enabled) host.play.pendingCheck(conversationId) else null
+        val prompt =
+            if (enabled) {
+                PlayPrompt(
+                    cells = host.play.cells(conversationId),
+                    check = pending,
+                    include = true,
+                )
+            } else {
+                PlayPrompt()
+            }
+        return PromptPlay(prompt, pending?.id?.takeIf { it > 0L })
     }
 
     private fun client(provider: ProviderEntity): LlmClient {
@@ -265,10 +299,21 @@ class TurnRunner(
         return LlmClient(host.httpClient, provider.baseUrl, provider.model, apiKey)
     }
 
+    private class PromptPlay(
+        val prompt: PlayPrompt,
+        val narratedCheckId: Long?,
+    )
+
+    private class Assembled(
+        val prompt: PromptAssembly,
+        val narratedCheckId: Long?,
+    )
+
     private class Draft(
         val request: SendRequest,
         val provider: ProviderEntity,
         val assembly: PromptAssembly,
+        val narratedCheckId: Long?,
     ) {
         var state: TurnState = TurnState.Idle
         var partial: String = ""
@@ -276,6 +321,9 @@ class TurnRunner(
         var assistantId: Long = 0
         var ledgerSaved: Boolean = false
         var enqueued: Boolean = false
+
+        /** 模型流正常结束才为真。点停止时回复仍落库，但这轮还没把判定叙述完。 */
+        var streamCompleted: Boolean = false
     }
 
     private companion object {

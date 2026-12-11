@@ -12,7 +12,7 @@ import com.mistbell.tavern.data.play.CellWrite
 import com.mistbell.tavern.data.play.CheckWrite
 import com.mistbell.tavern.data.play.PlayStore
 
-/** 玩家在界面上做的一件事。模型回复不能变成这种动作。 */
+/** 玩家在界面上做的一件事。模型回复不能变成这种动作。开关不写状态。 */
 sealed class PlayAction {
     data class Write(
         val path: String,
@@ -20,11 +20,17 @@ sealed class PlayAction {
     ) : PlayAction()
 
     data object Probe : PlayAction()
+
+    data class SetEnabled(
+        val enabled: Boolean,
+    ) : PlayAction()
 }
 
 /**
  * 把界面动作结算成状态。
  *
+ * 读取、结算、改状态、记判定在同一次 [PlayStore.transact] 里。
+ * 中途失败会一起撤回，不会只扣体力，也不会把旧单元格删掉。
  * 检定的随机数用调用方给的种子。这里不读时钟，回放时种子相同，结果就相同。
  */
 object PlayActions {
@@ -35,10 +41,15 @@ object PlayActions {
         seed: Long,
         now: Long,
     ): String? {
-        val cells = store.cells(conversationId)
-        return when (action) {
-            is PlayAction.Write -> write(store, conversationId, cells, action, now)
-            PlayAction.Probe -> probe(store, conversationId, cells, seed, now)
+        // 开关由界面自己落库。这里不进事务，避免把开或关算成一次结算。
+        if (action is PlayAction.SetEnabled) return null
+        return store.transact {
+            val cells = cells(conversationId)
+            when (action) {
+                is PlayAction.Write -> write(this, conversationId, cells, action, now)
+                PlayAction.Probe -> probe(this, conversationId, cells, seed, now)
+                is PlayAction.SetEnabled -> null
+            }
         }
     }
 
