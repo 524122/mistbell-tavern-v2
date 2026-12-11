@@ -11,6 +11,7 @@ import androidx.room.PrimaryKey
  *
  * 放同一张表，是为了数据库只多一个访问口。kind 区分两者。
  * schema_version 先写 1。旧会话没有行，读的时候用各键的默认值。
+ * pending_prompt 只对判定有意义：1 表示下一轮成功落库前还要叙述一次。升级上来的旧判定是 0，不再注入。
  */
 @Entity(
     tableName = "play_entries",
@@ -41,4 +42,5 @@ data class PlayEntryEntity(
     val success: Boolean,
     @ColumnInfo(name = "schema_version") val schemaVersion: Int,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "pending_prompt", defaultValue = "0") val pendingPrompt: Boolean = false,
 )

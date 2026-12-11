@@ -45,7 +45,7 @@ import com.mistbell.tavern.data.local.entity.WorldBookEntity
         MemoryEntity::class,
         PlayEntryEntity::class,
     ],
-    version = 6,
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -86,6 +86,8 @@ abstract class AppDatabase : RoomDatabase() {
                     Migrations.MIGRATION_3_4,
                     Migrations.MIGRATION_4_5,
                     Migrations.MIGRATION_5_6,
+                    Migrations.MIGRATION_6_7,
+                    Migrations.MIGRATION_7_8,
                 )
                 .build()
     }

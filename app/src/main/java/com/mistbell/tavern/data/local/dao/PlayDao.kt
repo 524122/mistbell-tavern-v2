@@ -21,4 +21,19 @@ interface PlayDao {
 
     @Insert
     suspend fun insert(entity: PlayEntryEntity): Long
+
+    /**
+     * 清掉这一轮已经叙述过的判定，以及更早仍挂着的判定。
+     *
+     * 比 [checkId] 新的行不动：那些是装配之后才发生的检定，留给再下一轮。
+     */
+    @Query(
+        "UPDATE play_entries SET pending_prompt = 0 WHERE conversation_id = :conversationId " +
+            "AND kind = :kind AND id <= :checkId AND pending_prompt != 0",
+    )
+    suspend fun clearPendingUpTo(
+        conversationId: Long,
+        kind: String,
+        checkId: Long,
+    )
 }
