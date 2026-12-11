@@ -45,6 +45,14 @@ class CheckNarrationTest {
     }
 
     @Test
+    fun sentenceCopiedByTheModelIsNotAppendedAgain() {
+        val copied = "（这一轮检定的判定：" + sentence() + "。）"
+
+        assertEquals(copied, CheckNarration.settle(copied, check()))
+        assertEquals("你推开门。" + sentence(), CheckNarration.settle("你推开门。" + token() + sentence(), check()))
+    }
+
+    @Test
     fun halfWrittenPlaceholderIsHiddenInPreview() {
         val preview = CheckNarration.preview("你推开门。[[check:1", check())
 
