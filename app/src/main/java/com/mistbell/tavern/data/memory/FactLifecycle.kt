@@ -6,7 +6,7 @@ package com.mistbell.tavern.data.memory
  * 关系词由模型自由生成，先归一到规范名再比键：owns 和 has_item 是同一件事，
  * 不归一的话同一条事实会换着名字重复入库。
  * 单值关系：同一主体、同一关系、取值变了，作废没锁定的旧条。
- * 多值关系默认并存，只有新正文点名旧取值时才作废那一条。
+ * 多值关系默认并存，只有新正文明确换掉旧取值时才作废那一条。
  * 没登记的关系不知道基数，只去重、不作废：误删一条正确的事实比让两条并存更糟，
  * 真要改口还有对照阶段（[FactLinks]）兜底。
  * other 没有键，不去碰旧条。取值相同视为重述，不再插第二条。
@@ -67,6 +67,12 @@ object FactLifecycle {
         return aliases[key] ?: key
     }
 
+    /** other 和空没有键：对照阶段不能拿它们当「改口」，抽取阶段也不碰旧条。 */
+    fun hasKey(relation: String): Boolean {
+        val key = canonical(relation)
+        return key.isNotBlank() && key != OTHER
+    }
+
     /** 同一主体、同一关系（归一后）。对照阶段也用它挡住跨主体、跨关系的作废。 */
     fun sameKey(
         left: MemoryFact,
@@ -115,8 +121,8 @@ object FactLifecycle {
         live: List<MemoryFact>,
         fact: MemoryFact,
     ): List<MemoryFact> {
+        if (!hasKey(fact.relation)) return emptyList()
         val relation = canonical(fact.relation)
-        if (relation.isBlank() || relation == OTHER) return emptyList()
         val open =
             live.filter { item ->
                 item.status == FactStatus.ACTIVE && sameKey(item, fact) && item.objectText != fact.objectText
@@ -129,19 +135,55 @@ object FactLifecycle {
     }
 
     /**
-     * 多值关系只在点名旧取值时作废那一条。
+     * 多值关系只在原话明确换掉旧取值时作废那一条。
      *
-     * 「这」「那」这类指示词和短名互相包含都不算点名：只有一个旧值时，
+     * 只点名不够：「我保留铁剑，又买了盾牌」点名了铁剑，却是要留着它。
+     * 新取值包含旧取值（铁剑 → 铁剑鞘）也不算，那是另一件东西。
+     * 「这」「那」这类指示词和单字短名同样不算：只有一个旧值时，
      * 「我还拥有这面盾」会把「铁剑」作废掉。
+     * 判不出来就并存：误删一条正确的事实比让两条并存更糟，真要改口还有对照阶段兜底。
      */
     private fun named(
         fact: MemoryFact,
         old: MemoryFact,
     ): Boolean {
         val objectText = old.objectText
-        return objectText.length >= MIN_NAME &&
-            (fact.rawText.contains(objectText) || fact.objectText.contains(objectText))
+        val raw = fact.rawText
+        val longEnough = objectText.length >= MIN_NAME
+        val anotherThing = fact.objectText.contains(objectText)
+        val replaced = raw.contains(objectText) && REPLACED.any { raw.contains(it) }
+        return longEnough && !anotherThing && replaced
     }
+
+    /**
+     * 原话里表示「换掉了」的说法。
+     *
+     * 漏掉一个说法只是多留一条旧事实，对照阶段还能补；误判一次就把还在的东西作废了。
+     */
+    private val REPLACED =
+        listOf(
+            "不再",
+            "改为",
+            "改成",
+            "换成",
+            "换下",
+            "换掉",
+            "换了",
+            "丢了",
+            "卖掉",
+            "卖了",
+            "送人",
+            "送给",
+            "扔了",
+            "扔掉",
+            "失去",
+            "没了",
+            "离开",
+            "戒了",
+            "作废",
+            "不要了",
+            "不喜欢",
+        )
 
     private const val OTHER = "other"
     private const val MIN_NAME = 2

@@ -93,6 +93,47 @@ class FactLifecycleTest {
         assertEquals(1, update.inserts.size)
     }
 
+    /** 只点名不算换掉：「我保留铁剑，又买了盾牌」是要留着铁剑。 */
+    @Test
+    fun namingTheOldValueIsNotEnoughWhenItIsKept() {
+        val old = fact(1, "旅人", "owns", "铁剑")
+        val update =
+            FactLifecycle.integrate(
+                listOf(old),
+                listOf(fact(0, "旅人", "owns", "盾牌", "我保留铁剑，又买了盾牌")),
+            )
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertEquals("盾牌", update.inserts.single().objectText)
+    }
+
+    /** 新取值包含旧取值：铁剑鞘不是铁剑，两条并存。 */
+    @Test
+    fun aRefinedValueIsAnotherThing() {
+        val old = fact(1, "旅人", "owns", "铁剑")
+        val update =
+            FactLifecycle.integrate(
+                listOf(old),
+                listOf(fact(0, "旅人", "owns", "铁剑鞘", "我买了一把铁剑鞘")),
+            )
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertEquals(1, update.inserts.size)
+    }
+
+    /** 原话明确换掉了：这一条才作废。 */
+    @Test
+    fun explicitReplacementStillSupersedes() {
+        val old = fact(1, "旅人", "owns", "铁剑")
+        val update =
+            FactLifecycle.integrate(
+                listOf(old),
+                listOf(fact(0, "旅人", "owns", "钢剑", "我把铁剑换成了钢剑")),
+            )
+
+        assertEquals(listOf(1L), update.supersedeIds)
+    }
+
     private fun fact(
         id: Long,
         subject: String,
