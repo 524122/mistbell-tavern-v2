@@ -10,8 +10,10 @@ import com.mistbell.tavern.core.Phase
 /**
  * 从主回复末尾拆出玩家可选的下一句。
  *
- * 选项写在正文后面的固定块里。解析失败就丢掉选项、只留正文，
- * 避免一块写坏的标记留在界面上。没有这个块的普通回复不算失败。
+ * 选项写在正文后面的固定块里，标记必须自己占一行。
+ * 解析失败时整段原文都留着：以前是「丢掉标记之后的全部文字」，模型在正文里提了一句标记、
+ * 或者块后面还跟着正文时，那段文字会从界面、历史、抽取和世界书扫描里一起消失，没人看得出来。
+ * 没有这个块的普通回复不算失败。
  */
 data class ParsedOptions(
     val prose: String,
@@ -39,15 +41,35 @@ object StoryOptions {
         """.trimIndent()
 
     fun parse(text: String): ParsedOptions {
-        val openAt = text.lastIndexOf(OPEN)
+        val openAt = markerAt(text)
         if (openAt < 0) return ParsedOptions(text, emptyList(), attempted = false, parsed = false)
         val choices = choicesOf(text.substring(openAt + OPEN.length))
         return ParsedOptions(
-            prose = text.substring(0, openAt).trimEnd(),
+            // 解析失败就原样留着：标记之后的文字可能是正文，不能替模型丢掉。
+            prose = if (choices != null) text.substring(0, openAt).trimEnd() else text,
             choices = choices.orEmpty(),
             attempted = true,
             parsed = choices != null,
         )
+    }
+
+    /**
+     * 流式预览用。块还没写完时 [parse] 一定失败，整段原文会连着半截标记一起显示，
+     * 所以预览照旧把最后一个行首标记之后的文字藏起来；落库、显示和抽取都以 [parse] 为准。
+     */
+    fun preview(text: String): String {
+        val openAt = markerAt(text)
+        return if (openAt < 0) text else text.substring(0, openAt).trimEnd()
+    }
+
+    /** 最后一个自己占一行的标记；正文里顺带提到的标记不算选项块。 */
+    private fun markerAt(text: String): Int {
+        var at = text.lastIndexOf(OPEN)
+        while (at >= 0) {
+            if (at == 0 || text[at - 1] == '\n') return at
+            at = text.lastIndexOf(OPEN, at - 1)
+        }
+        return -1
     }
 
     fun ledger(parsed: ParsedOptions): Ledger {
