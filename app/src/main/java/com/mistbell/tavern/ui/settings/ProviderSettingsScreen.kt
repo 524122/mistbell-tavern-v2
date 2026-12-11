@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -26,6 +27,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -189,11 +193,19 @@ private fun ProviderForm(
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
+    // 默认遮罩：Keystore 只保护存下来的密文，保护不了正在屏幕上显示的明文。
+    // 录屏、投屏或旁人看一眼就泄露了，要看再点「显示」。
+    var showKey by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = form.apiKey,
         onValueChange = { value -> onChange(form.copy(apiKey = value)) },
         label = { Text("API key（存进系统 Keystore）") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
+        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") }
+        },
     )
 }
