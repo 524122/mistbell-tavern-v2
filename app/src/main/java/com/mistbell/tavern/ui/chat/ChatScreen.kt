@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mistbell.tavern.capability.PlayCopy
 import com.mistbell.tavern.data.memory.FactStatus
 import com.mistbell.tavern.data.memory.MemoryFact
 import com.mistbell.tavern.data.prompt.InjectionTrace
@@ -40,6 +41,9 @@ import com.mistbell.tavern.ui.viewModelFactory
 
 /**
  * 聊天页：消息列表 + 输入框 + 注入溯源面板。
+ *
+ * 普通聊天是默认。玩法关掉时不画 HUD，提示词里也不带状态和判定。
+ * 打开之后才出现可收起的状态栏。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +73,7 @@ fun ChatScreen(
                 title = { Text(state.characterName.ifBlank { "对话" }) },
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
                 actions = {
+                    PlayToggle(state) { enabled -> viewModel.play(PlayAction.SetEnabled(enabled)) }
                     TextButton(onClick = { showMemory = !showMemory }) { Text("记得 " + state.memories.size) }
                     TextButton(onClick = { showTrace = !showTrace }) { Text("注入溯源") }
                 },
@@ -78,13 +83,7 @@ fun ChatScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
-            PlayHud(
-                rows = state.playRows,
-                checkText = state.checkText,
-                enabled = !state.sending,
-                onWrite = { path, value -> viewModel.play(PlayAction.Write(path, value)) },
-                onProbe = { viewModel.play(PlayAction.Probe) },
-            )
+            PlayBar(state, viewModel)
             MessageList(
                 state = state,
                 onChoose = { label ->
@@ -99,6 +98,44 @@ fun ChatScreen(
             InputBar(state = state, viewModel = viewModel)
         }
     }
+}
+
+/**
+ * 文案是点击后的动作。回复生成或结算时不可点，避免点了没有任何反馈。
+ */
+@Composable
+private fun PlayToggle(
+    state: ChatUiState,
+    onToggle: (Boolean) -> Unit,
+) {
+    val toggle = PlayCopy.toggle(state.sending, state.settling, state.playEnabled)
+    TextButton(
+        onClick = { onToggle(!state.playEnabled) },
+        enabled = toggle.enabled,
+    ) { Text(toggle.label) }
+}
+
+/**
+ * 普通聊天不画这条。打开玩法之后，提示词才同时带上状态和判定。
+ */
+@Composable
+private fun PlayBar(
+    state: ChatUiState,
+    viewModel: ChatViewModel,
+) {
+    if (!state.playEnabled) return
+    PlayHud(
+        state =
+            PlayHudState(
+                rows = state.playRows,
+                checkText = state.checkText,
+                notice = state.playNotice,
+                checkPending = state.checkPending,
+                enabled = !state.sending && !state.settling,
+            ),
+        onWrite = { path, value -> viewModel.play(PlayAction.Write(path, value)) },
+        onProbe = { viewModel.play(PlayAction.Probe) },
+    )
 }
 
 @Composable
