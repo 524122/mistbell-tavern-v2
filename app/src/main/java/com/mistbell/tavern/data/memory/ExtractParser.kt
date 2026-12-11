@@ -2,6 +2,7 @@ package com.mistbell.tavern.data.memory
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -72,5 +73,9 @@ object ExtractParser {
     private fun text(
         obj: JsonObject,
         key: String,
-    ): String = obj[key]?.jsonPrimitive?.content?.trim().orEmpty()
+    ): String {
+        val primitive = obj[key] as? JsonPrimitive ?: return ""
+        // content 对 null、数字和布尔同样读得出文本，null 会变成 "null"：这种值不能当事实用。
+        return if (primitive.isString) primitive.content.trim() else ""
+    }
 }

@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 单值覆盖，多值并存；点名旧取值才作废那一条。锁定的不动。 */
+/** 单值覆盖，多值并存；点名旧取值才作废那一条。未知关系只去重。锁定的不动。 */
 class FactLifecycleTest {
     @Test
     fun singleValueSupersedesADifferentObject() {
@@ -52,6 +52,42 @@ class FactLifecycleTest {
     fun otherRelationDoesNotTouchOldRows() {
         val old = fact(1, "路人", "other", "路灯")
         val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "路人", "other", "月亮")))
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertEquals(1, update.inserts.size)
+    }
+
+    @Test
+    fun unknownRelationOnlyDeduplicates() {
+        val old = fact(1, "旅人", "wears", "斗篷")
+        val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "旅人", "wears", "皮甲")))
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertEquals(1, update.inserts.size)
+    }
+
+    @Test
+    fun aliasRelationSharesTheKey() {
+        val old = fact(1, "旅人", "owns", "铁剑")
+        val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "旅人", "has_item", "铁剑")))
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertTrue(update.inserts.isEmpty())
+    }
+
+    @Test
+    fun indicatorWordDoesNotSupersedeAMultiValue() {
+        val old = fact(1, "旅人", "owns", "铁剑")
+        val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "旅人", "owns", "盾", "我还拥有这面盾")))
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertEquals("盾", update.inserts.single().objectText)
+    }
+
+    @Test
+    fun shortNameContainmentDoesNotSupersede() {
+        val old = fact(1, "旅人", "owns", "剑")
+        val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "旅人", "owns", "铁剑", "我有一把铁剑")))
 
         assertTrue(update.supersedeIds.isEmpty())
         assertEquals(1, update.inserts.size)

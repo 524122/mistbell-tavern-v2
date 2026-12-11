@@ -3,8 +3,9 @@ package com.mistbell.tavern.data.memory
 /**
  * 抽取之后的短对照。
  *
- * 编号必须落在列表里，新条是这次抽出的，旧条已落库、没被锁、取值不同，才作废。
- * 格式不对就返回空，调用方不动旧记忆。
+ * 编号必须落在列表里，新条是这次抽出的，旧条已落库、没被锁、取值不同，
+ * 而且同主体同关系，才作废。跨主体、跨关系的对照是模型看错了编号，
+ * 照做会把不相干的事实作废掉。格式不对就返回空，调用方不动旧记忆。
  */
 object FactLinks {
     fun supersedeIds(
@@ -26,7 +27,8 @@ object FactLinks {
                 fresh.id == 0L &&
                 old.id != 0L &&
                 old.status != FactStatus.LOCKED &&
-                old.objectText != fresh.objectText
+                old.objectText != fresh.objectText &&
+                FactLifecycle.sameKey(fresh, old)
         return if (usable) old?.id else null
     }
 }
