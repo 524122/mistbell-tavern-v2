@@ -23,6 +23,14 @@ interface PlayDao {
     suspend fun insert(entity: PlayEntryEntity): Long
 
     /**
+     * 这场会话里已经用过的最大事件 ID。
+     *
+     * 事件 ID 既是随机种子也是每一行的 turnId：界面重建后要接着往上排，不能用回旧值。
+     */
+    @Query("SELECT MAX(turn_id) FROM play_entries WHERE conversation_id = :conversationId")
+    suspend fun latestTurnId(conversationId: Long): Long?
+
+    /**
      * 清掉这一轮已经叙述过的判定，以及更早仍挂着的判定。
      *
      * 比 [checkId] 新的行不动：那些是装配之后才发生的检定，留给再下一轮。

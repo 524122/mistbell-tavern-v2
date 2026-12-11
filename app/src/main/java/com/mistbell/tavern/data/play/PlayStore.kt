@@ -51,6 +51,14 @@ interface PlayStore {
     suspend fun saveCheck(write: CheckWrite)
 
     /**
+     * 这场会话里已经用过的最大事件 ID，没有记录就是 0。
+     *
+     * 事件 ID 既是随机种子也是每一行的 turnId。界面是每次进来新建的，
+     * 只靠内存里的「上一个 +1」不够：时钟回拨或同一毫秒会把旧值再用一遍。
+     */
+    suspend fun latestTurnId(conversationId: Long): Long
+
+    /**
      * 这一轮已经把 [checkId] 和更早的待叙述判定写进提示词，并且回复落库了。
      *
      * 比它新的判定留着。装配之后才发生的检定，不能被这一轮清掉。
@@ -73,6 +81,8 @@ object EmptyPlayStore : PlayStore {
     override suspend fun saveCell(write: CellWrite) = Unit
 
     override suspend fun saveCheck(write: CheckWrite) = Unit
+
+    override suspend fun latestTurnId(conversationId: Long): Long = 0L
 
     override suspend fun acknowledgePrompt(
         conversationId: Long,

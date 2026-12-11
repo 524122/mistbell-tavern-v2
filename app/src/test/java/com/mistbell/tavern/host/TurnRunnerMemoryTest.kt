@@ -510,6 +510,8 @@ class TurnRunnerMemoryTest {
 
         override suspend fun saveCheck(write: CheckWrite) = Unit
 
+        override suspend fun latestTurnId(conversationId: Long): Long = 0L
+
         override suspend fun acknowledgePrompt(
             conversationId: Long,
             checkId: Long,

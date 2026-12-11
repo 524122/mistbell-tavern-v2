@@ -46,6 +46,10 @@ class PlayRepository(
         dao.insert(write.toEntity())
     }
 
+    override suspend fun latestTurnId(conversationId: Long): Long {
+        return dao.latestTurnId(conversationId) ?: 0L
+    }
+
     override suspend fun acknowledgePrompt(
         conversationId: Long,
         checkId: Long,

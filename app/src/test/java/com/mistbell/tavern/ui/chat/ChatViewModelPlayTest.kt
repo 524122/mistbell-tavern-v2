@@ -103,7 +103,25 @@ class ChatViewModelPlayTest {
             play.release.complete(Unit)
 
             assertEquals(2, play.checkTurnIds.size)
-            assertTrue(play.checkTurnIds[0] != play.checkTurnIds[1])
+            assertTrue(play.checkTurnIds[1] > play.checkTurnIds[0])
+        }
+
+    /** 界面重建后事件 ID 要接着库里的最大值往上排：时钟回拨也不能把旧值再用一遍。 */
+    @Test
+    fun eventIdsContinueAfterTheViewModelIsRebuilt() =
+        runTest {
+            val play = GatePlayStore()
+            // 库里已经用过的最大事件 ID 比现在的时钟还大：只有接回来才排得上去。
+            val stored = System.currentTimeMillis() + STORED_AHEAD_MS
+            play.storedTurnId = stored
+            val viewModel = viewModel(play)
+            viewModel.load(CHARACTER)
+
+            viewModel.play(PlayAction.Probe)
+            play.release.complete(Unit)
+
+            assertEquals(1, play.checkTurnIds.size)
+            assertTrue(play.checkTurnIds[0] > stored)
         }
 
     private fun viewModel(play: PlayStore): ChatViewModel {
@@ -140,6 +158,7 @@ class ChatViewModelPlayTest {
 
     private class GatePlayStore : PlayStore {
         var settlements = 0
+        var storedTurnId: Long = 0L
         val checkTurnIds = mutableListOf<Long>()
         val release = CompletableDeferred<Unit>()
         private val saved = mutableListOf<StateCell>()
@@ -171,6 +190,8 @@ class ChatViewModelPlayTest {
             conversationId: Long,
             checkId: Long,
         ) = Unit
+
+        override suspend fun latestTurnId(conversationId: Long): Long = storedTurnId
     }
 
     private class CharacterDaoStub(
@@ -330,5 +351,6 @@ class ChatViewModelPlayTest {
         const val NOW = 1L
         const val CHECK_ID = 1L
         const val NAME = "店员"
+        const val STORED_AHEAD_MS = 10_000L
     }
 }
