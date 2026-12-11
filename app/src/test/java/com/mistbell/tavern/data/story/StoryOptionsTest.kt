@@ -54,6 +54,36 @@ class StoryOptionsTest {
     }
 
     @Test
+    fun markerWithTextAfterItOnTheSameLineIsNotABlock() {
+        val reply = PROSE + "\n" + StoryOptions.OPEN + " 是标记示例\n正文还在继续。"
+        val parsed = StoryOptions.parse(reply)
+
+        assertEquals(reply, parsed.prose)
+        assertFalse(parsed.attempted)
+        assertEquals(reply, StoryOptions.preview(reply))
+    }
+
+    @Test
+    fun aMarkerFollowedByAnOptionOnTheSameLineStillCountsAsAnAttempt() {
+        val reply = PROSE + "\n" + StoryOptions.OPEN + " - 去柜台问价\n- 先离开\n```"
+        val parsed = StoryOptions.parse(reply)
+
+        assertEquals(reply, parsed.prose)
+        assertTrue(parsed.attempted)
+        assertFalse(parsed.parsed)
+    }
+
+    @Test
+    fun aCrlfBlockStillCounts() {
+        val reply = PROSE + "\r\n" + StoryOptions.OPEN + "\r\n- 去柜台问价\r\n- 先离开\r\n```"
+        val parsed = StoryOptions.parse(reply)
+
+        assertTrue(parsed.parsed)
+        assertEquals(listOf("去柜台问价", "先离开"), parsed.choices)
+        assertEquals(PROSE, parsed.prose)
+    }
+
+    @Test
     fun textAfterTheBlockStaysInTheProse() {
         val reply = PROSE + "\n" + block(listOf("去柜台问价", "先离开")) + "\n还有一句"
         val parsed = StoryOptions.parse(reply)

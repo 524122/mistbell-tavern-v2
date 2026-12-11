@@ -66,10 +66,30 @@ object StoryOptions {
     private fun markerAt(text: String): Int {
         var at = text.lastIndexOf(OPEN)
         while (at >= 0) {
-            if (at == 0 || text[at - 1] == '\n') return at
+            if (ownsTheLine(text, at)) return at
             at = text.lastIndexOf(OPEN, at - 1)
         }
         return -1
+    }
+
+    /**
+     * 标记左边得是行首，右边得是行尾、文本末尾，或者紧接着一条选项。
+     *
+     * 只看左边不够：以「```mistbell-options 是标记示例」开头的行也是行首，
+     * 却只是正文里的一句话，按块处理会把它后面的正文全当成选项块：
+     * 预览时整段消失，落库时还多记一条作废的选项账本。
+     * 同一行紧跟着「- 」的仍算一次尝试：模型把标记和第一条选项写在一行里，
+     * 这种失败要留在账本里，不能和正文里顺带提一句混为一谈。
+     */
+    private fun ownsTheLine(
+        text: String,
+        at: Int,
+    ): Boolean {
+        val before = at == 0 || text[at - 1] == '\n'
+        val rest = text.substring(at + OPEN.length)
+        val lineEnd = rest.isEmpty() || rest[0] == '\n' || rest[0] == '\r'
+        val option = rest.trimStart(' ', '\t').startsWith(BULLET)
+        return before && (lineEnd || option)
     }
 
     fun ledger(parsed: ParsedOptions): Ledger {
