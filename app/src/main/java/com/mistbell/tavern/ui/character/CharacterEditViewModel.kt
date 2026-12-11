@@ -21,6 +21,9 @@ class CharacterEditViewModel(
     private val _card = MutableStateFlow(CharacterCard())
     val card: StateFlow<CharacterCard> = _card.asStateFlow()
 
+    private val _nameError = MutableStateFlow<String?>(null)
+    val nameError: StateFlow<String?> = _nameError.asStateFlow()
+
     private var characterId = 0L
     private var createdAt = 0L
 
@@ -35,9 +38,17 @@ class CharacterEditViewModel(
 
     fun update(transform: (CharacterCard) -> CharacterCard) {
         _card.value = transform(_card.value)
+        _nameError.value = null
     }
 
     fun save(onSaved: (Long) -> Unit) {
+        val name = _card.value.name.trim()
+        if (name.isEmpty()) {
+            // 名字空着也存得进去，存成「未命名角色」：用户回来不知道存成了什么。
+            _nameError.value = NAME_REQUIRED
+            return
+        }
+        _nameError.value = null
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             // 不带立绘标识。已有角色只更新名称、卡和更新时间，
@@ -45,13 +56,17 @@ class CharacterEditViewModel(
             val entity =
                 CharacterEntity(
                     id = characterId,
-                    name = _card.value.name.ifBlank { "未命名角色" },
-                    cardJson = CardJson.canonical(_card.value),
+                    name = name,
+                    cardJson = CardJson.canonical(_card.value.copy(name = name)),
                     createdAt = if (createdAt == 0L) now else createdAt,
                     updatedAt = now,
                 )
             val id = characterRepository.save(entity)
             onSaved(id)
         }
+    }
+
+    private companion object {
+        const val NAME_REQUIRED = "先给角色起个名字"
     }
 }
