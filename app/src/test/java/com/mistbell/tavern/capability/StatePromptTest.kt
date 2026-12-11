@@ -22,6 +22,18 @@ class StatePromptTest {
     }
 
     @Test
+    fun openPlayStatesTheDefaultsWithoutAStoredCell() {
+        val assembly = build(PlayPrompt(include = true))
+        val messages = assembly.messages.joinToString("\n") { it.content }
+        val kinds = assembly.trace.segments.map { it.kind }
+
+        assertTrue(kinds.contains(SegmentKind.STATE))
+        assertFalse(kinds.contains(SegmentKind.CHECK))
+        assertTrue(messages.contains("体力 80"))
+        assertFalse(messages.contains("暗记"))
+    }
+
+    @Test
     fun settledSheetHidesTheMarkAndKeepsTheCheck() {
         val check =
             StoredCheck(
@@ -51,6 +63,24 @@ class StatePromptTest {
         assertTrue(messages.contains("探路"))
         assertFalse(messages.contains("暗记"))
         assertTrue(assembly.ledger.entries.any { it.body.decision == Ledgers.PLAYER_ONLY })
+    }
+
+    @Test
+    fun settledCellsWithoutAPendingCheckDoNotRepeatTheVerdict() {
+        val assembly =
+            build(
+                PlayPrompt(
+                    cells = listOf(StateCell(BuiltInPlay.VIGOR, "70")),
+                    check = null,
+                ),
+            )
+        val messages = assembly.messages.joinToString("\n") { it.content }
+        val kinds = assembly.trace.segments.map { it.kind }
+
+        assertTrue(kinds.contains(SegmentKind.STATE))
+        assertFalse(kinds.contains(SegmentKind.CHECK))
+        assertTrue(messages.contains("体力 70"))
+        assertFalse(messages.contains("改为"))
     }
 
     private fun build(play: PlayPrompt) =
