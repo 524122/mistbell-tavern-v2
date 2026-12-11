@@ -19,10 +19,9 @@ data class GateRequest(
 }
 
 /**
- * 扩展点 v1 的宿主校验。
+ * 扩展点 v1 的宿主校验。未交付：校验通过也不等于有沙箱在跑。
  *
- * 沙箱运行时还没放进来。这一层先卡住席位、历史改写、控制字符和越界引用，
- * 扩展即使以后能跑，也过不了这些口。
+ * 沙箱运行时还没放进来。这一层先卡住席位、历史改写、控制字符和越界引用。
  */
 object ExtensionGate {
     const val SPIKE = "chicory-not-adopted"
