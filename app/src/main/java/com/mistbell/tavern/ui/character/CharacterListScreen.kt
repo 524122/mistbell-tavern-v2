@@ -4,14 +4,17 @@ import android.net.Uri
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -60,23 +63,30 @@ fun CharacterListScreen(
         }
     val onImport = { importLauncher.launch(CARD_MIME_TYPES) }
 
-    CharacterListTopBar(onImport = onImport, onOpenSettings = onOpenSettings)
-    CharacterListContent(
-        state = CharacterListState(characters, importError, exportNotice, searchQuery),
-        onSearchChange = { searchQuery = it },
-        actions =
-            CharacterActions(
-                onCreate = { onEdit(0L) },
-                onImport = onImport,
-                onOpenChat = onOpenChat,
-                onEdit = onEdit,
-                onExport = { character ->
-                    pendingExportId = character.id
-                    exportLauncher.launch(exportFileName(character.name))
-                },
-                onDelete = viewModel::delete,
-            ),
-    )
+    // 顶栏和列表必须是同一个布局里的上下两块：它们是 NavHost 内容槽里的兄弟节点时，
+    // AnimatedContent 会把两者叠在同一位置，后画的列表把顶栏整个盖住，「设置」点不到。
+    // Scaffold 顺带把状态栏和导航栏的内边距交给 innerPadding，标题不再压住系统时间。
+    Scaffold(
+        topBar = { CharacterListTopBar(onImport = onImport, onOpenSettings = onOpenSettings) },
+    ) { padding ->
+        CharacterListContent(
+            state = CharacterListState(characters, importError, exportNotice, searchQuery),
+            onSearchChange = { searchQuery = it },
+            actions =
+                CharacterActions(
+                    onCreate = { onEdit(0L) },
+                    onImport = onImport,
+                    onOpenChat = onOpenChat,
+                    onEdit = onEdit,
+                    onExport = { character ->
+                        pendingExportId = character.id
+                        exportLauncher.launch(exportFileName(character.name))
+                    },
+                    onDelete = viewModel::delete,
+                ),
+            modifier = Modifier.padding(padding),
+        )
+    }
 }
 
 @Composable
@@ -98,10 +108,11 @@ private fun CharacterListContent(
     state: CharacterListState,
     onSearchChange: (String) -> Unit,
     actions: CharacterActions,
+    modifier: Modifier = Modifier,
 ) {
     val filtered =
         remember(state.characters, state.searchQuery) { filterCharacters(state.characters, state.searchQuery) }
-    LazyColumn {
+    LazyColumn(modifier = modifier) {
         item {
             CharacterListHeader(
                 state = state,
