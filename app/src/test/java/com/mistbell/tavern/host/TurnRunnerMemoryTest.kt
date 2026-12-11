@@ -57,7 +57,10 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
 import okio.Pipe
+import okio.Source
+import okio.Timeout
 import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -67,6 +70,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -285,6 +289,62 @@ class TurnRunnerMemoryTest {
             }
         }
 
+    /** 一个提供商都没配时，发送要变成一条错误，而不是把异常抛给界面把应用带崩。 */
+    @Test
+    fun noProviderReturnsAnErrorInsteadOfThrowing() =
+        runTest {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val noProvider = host(false).copy(providers = ProviderRepository(FakeProviderDao(null), FakeSecrets()))
+                val runner = TurnRunner(noProvider, scope) { CLOCK }
+                val outcome = runner.send(request(), onPartial = {})
+                assertNotNull(outcome.error)
+                assertFalse(outcome.userSaved)
+                assertEquals(seed().size, runner.host.chat.listMessages(CONVERSATION).size)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    /** 首段还没到就失败：只留用户那句话，不落一条空白回复。 */
+    @Test
+    fun networkFailureWithoutTextDoesNotLeaveAnEmptyReply() =
+        runTest {
+            server.enqueue(MockResponse().setResponseCode(HTTP_UNAVAILABLE).setBody("down"))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val runner = TurnRunner(host(false), scope) { CLOCK }
+                val outcome = runner.send(request(), onPartial = {})
+                assertNotNull(outcome.error)
+                assertTrue(outcome.userSaved)
+                val messages = runner.host.chat.listMessages(CONVERSATION)
+                assertEquals(seed().size + 1, messages.size)
+                assertTrue(messages.none { it.role == ASSISTANT && it.content.isBlank() })
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    /** 读到一半连接断掉：屏幕上已经有的半截回复要落库，不能凭空消失。 */
+    @Test
+    fun aDroppedStreamKeepsTheTextAlreadyOnScreen() =
+        runTest {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val runner =
+                    TurnRunner(
+                        host(false, hooks = PlayHooks(failAfterPartial = PARTIAL)),
+                        scope,
+                    ) { CLOCK }
+                val outcome = runner.send(request(), onPartial = {})
+                assertNotNull(outcome.error)
+                val messages = runner.host.chat.listMessages(CONVERSATION)
+                assertEquals(PARTIAL, messages.last { it.role == ASSISTANT }.content)
+            } finally {
+                scope.cancel()
+            }
+        }
+
     private suspend fun exercise(memoryEnabled: Boolean?) {
         server.enqueue(sse("好。"))
         if (memoryEnabled == true) server.enqueue(sse("好。"))
@@ -362,7 +422,11 @@ class TurnRunnerMemoryTest {
                     .addInterceptor { chain ->
                         hooks.onRequest()
                         val partial = hooks.openPartial
-                        if (partial != null && !hooks.partialOpened) {
+                        val failing = hooks.failAfterPartial
+                        if (failing != null && !hooks.partialOpened) {
+                            hooks.partialOpened = true
+                            failingAfterFirstEvent(chain.request(), failing)
+                        } else if (partial != null && !hooks.partialOpened) {
                             hooks.partialOpened = true
                             openEndedPartial(chain.request(), partial)
                         } else {
@@ -378,6 +442,7 @@ class TurnRunnerMemoryTest {
     private class PlayHooks(
         val play: PlayStore = EmptyPlayStore,
         val openPartial: String? = null,
+        val failAfterPartial: String? = null,
         val playEnabled: Boolean = play !is EmptyPlayStore,
         val onRequest: () -> Unit = {},
     ) {
@@ -438,6 +503,50 @@ class TurnRunnerMemoryTest {
         return MockResponse()
             .setHeader("Content-Type", "text/event-stream")
             .setBody("data: $event\n\ndata: [DONE]\n\n")
+    }
+
+    /**
+     * 先给一段，下一段之前抛 IO 异常：模拟读到一半连接断掉。
+     */
+    private fun failingAfterFirstEvent(
+        request: Request,
+        content: String,
+    ): Response {
+        val event = """{"choices":[{"delta":{"content":"$content"}}]}"""
+        val first = "data: $event\n\n"
+        val source =
+            object : Source {
+                private var sent = false
+
+                override fun read(
+                    sink: Buffer,
+                    byteCount: Long,
+                ): Long {
+                    if (sent) throw IOException("连接断了")
+                    sent = true
+                    sink.writeUtf8(first)
+                    return first.toByteArray().size.toLong()
+                }
+
+                override fun timeout(): Timeout = Timeout.NONE
+
+                override fun close() = Unit
+            }
+        val type = "text/event-stream".toMediaType()
+        return Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(HTTP_OK)
+            .message("OK")
+            .body(
+                object : ResponseBody() {
+                    override fun contentType() = type
+
+                    override fun contentLength() = UNKNOWN_LENGTH
+
+                    override fun source() = source.buffer()
+                },
+            ).build()
     }
 
     /**
@@ -590,12 +699,12 @@ class TurnRunnerMemoryTest {
         override suspend fun deleteById(id: Long) = error("$id")
     }
 
-    private class FakeProviderDao(private val provider: ProviderEntity) : ProviderDao {
+    private class FakeProviderDao(private val provider: ProviderEntity?) : ProviderDao {
         override fun observeAll(): Flow<List<ProviderEntity>> = emptyFlow()
 
-        override suspend fun getById(id: Long): ProviderEntity? = provider.takeIf { it.id == id }
+        override suspend fun getById(id: Long): ProviderEntity? = provider?.takeIf { it.id == id }
 
-        override suspend fun getFirstEnabled(): ProviderEntity = provider
+        override suspend fun getFirstEnabled(): ProviderEntity? = provider
 
         override suspend fun upsert(entity: ProviderEntity): Long = error(entity.name)
 
