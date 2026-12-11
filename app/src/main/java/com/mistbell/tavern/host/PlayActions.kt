@@ -31,23 +31,25 @@ sealed class PlayAction {
  *
  * 读取、结算、改状态、记判定在同一次 [PlayStore.transact] 里。
  * 中途失败会一起撤回，不会只扣体力，也不会把旧单元格删掉。
- * 检定的随机数用调用方给的种子。这里不读时钟，回放时种子相同，结果就相同。
+ * [eventId] 既是检定的随机种子，也是这次结算写下的每一行的 turnId：
+ * 同一次结算的单元格和判定能对上，回放时拿同一个事件 ID 就能掷出同一个数。这里不读时钟。
  */
 object PlayActions {
     suspend fun run(
         store: PlayStore,
         conversationId: Long,
         action: PlayAction,
-        seed: Long,
+        eventId: Long,
         now: Long,
     ): String? {
         // 开关由界面自己落库。这里不进事务，避免把开或关算成一次结算。
         if (action is PlayAction.SetEnabled) return null
+        val settlement = Settlement(conversationId, eventId, now)
         return store.transact {
             val cells = cells(conversationId)
             when (action) {
-                is PlayAction.Write -> write(this, conversationId, cells, action, now)
-                PlayAction.Probe -> probe(this, conversationId, cells, seed, now)
+                is PlayAction.Write -> write(this, cells, action, settlement)
+                PlayAction.Probe -> probe(this, cells, settlement)
                 is PlayAction.SetEnabled -> null
             }
         }
@@ -55,10 +57,9 @@ object PlayActions {
 
     private suspend fun write(
         store: PlayStore,
-        conversationId: Long,
         cells: List<StateCell>,
         action: PlayAction.Write,
-        now: Long,
+        settlement: Settlement,
     ): String? {
         val result =
             StateBook.apply(
@@ -69,7 +70,7 @@ object PlayActions {
         return when (result) {
             is StateResult.Rejected -> result.reason
             is StateResult.Applied -> {
-                store.saveCell(cellWrite(conversationId, result.cell, "玩家写入", now))
+                store.saveCell(cellWrite(settlement, result.cell, "玩家写入"))
                 null
             }
         }
@@ -77,18 +78,16 @@ object PlayActions {
 
     private suspend fun probe(
         store: PlayStore,
-        conversationId: Long,
         cells: List<StateCell>,
-        seed: Long,
-        now: Long,
+        settlement: Settlement,
     ): String? {
-        val outcome = SkillCheck.resolve(cells, seed)
+        val outcome = SkillCheck.resolve(cells, settlement.eventId)
         outcome.writes.forEach { cell ->
-            store.saveCell(cellWrite(conversationId, cell, BuiltInPlay.CHECK_NAME, now))
+            store.saveCell(cellWrite(settlement, cell, BuiltInPlay.CHECK_NAME))
         }
         store.saveCheck(
             CheckWrite(
-                conversationId = conversationId,
+                conversationId = settlement.conversationId,
                 check =
                     StoredCheck(
                         roll = outcome.roll,
@@ -97,27 +96,33 @@ object PlayActions {
                         success = outcome.success,
                         changes = outcome.changes,
                     ),
-                turnId = seed,
-                createdAt = now,
+                turnId = settlement.eventId,
+                createdAt = settlement.now,
             ),
         )
         return null
     }
 
     private fun cellWrite(
-        conversationId: Long,
+        settlement: Settlement,
         cell: StateCell,
         reason: String,
-        now: Long,
     ): CellWrite {
         val writer = BuiltInPlay.key(cell.path)?.writer?.name ?: ""
         return CellWrite(
-            conversationId = conversationId,
+            conversationId = settlement.conversationId,
             cell = cell,
             writer = writer,
             reason = reason,
-            turnId = now,
-            updatedAt = now,
+            turnId = settlement.eventId,
+            updatedAt = settlement.now,
         )
     }
+
+    /** 一次结算共用的三样：会话、事件 ID（种子和 turnId）、时间戳。 */
+    private data class Settlement(
+        val conversationId: Long,
+        val eventId: Long,
+        val now: Long,
+    )
 }

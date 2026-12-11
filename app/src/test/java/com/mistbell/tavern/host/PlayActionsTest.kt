@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** 玩家写不进规则键。检定落下的体力，不能靠再写一次把旧值写回来。 */
+/** 玩家写不进规则键。检定落下的体力，不能靠再写一次把旧值写回来。同一次结算的记录共用一个事件 ID。 */
 class PlayActionsTest {
     @Test
     fun rejectedWriteLeavesTheStoreEmpty() =
@@ -25,7 +25,7 @@ class PlayActionsTest {
                     store,
                     CONVERSATION,
                     PlayAction.Write(BuiltInPlay.VIGOR, "10"),
-                    SEED,
+                    EVENT,
                     NOW,
                 )
 
@@ -66,7 +66,7 @@ class PlayActionsTest {
             store.saved += StateCell(BuiltInPlay.VIGOR, BuiltInPlay.VIGOR_DEFAULT)
             store.failCheck = true
             try {
-                PlayActions.run(store, CONVERSATION, PlayAction.Probe, failingSeed(), NOW)
+                PlayActions.run(store, CONVERSATION, PlayAction.Probe, failingEvent(), NOW)
                 fail("判定写入失败时应抛出")
             } catch (error: IllegalStateException) {
                 assertEquals(CHECK_FAILED, error.message)
@@ -84,7 +84,7 @@ class PlayActionsTest {
             store.saved += StateCell(BuiltInPlay.COIN, OLD_COIN)
             store.failAfterDelete = true
             try {
-                PlayActions.run(store, CONVERSATION, PlayAction.Write(BuiltInPlay.COIN, NEXT_COIN), SEED, NOW)
+                PlayActions.run(store, CONVERSATION, PlayAction.Write(BuiltInPlay.COIN, NEXT_COIN), EVENT, NOW)
                 fail("单元格写入失败时应抛出")
             } catch (error: IllegalStateException) {
                 assertEquals(CELL_FAILED, error.message)
@@ -93,7 +93,19 @@ class PlayActionsTest {
             assertEquals(OLD_COIN, store.cells(CONVERSATION).first { it.path == BuiltInPlay.COIN }.value)
         }
 
-    private fun failingSeed(): Long {
+    @Test
+    fun oneSettlementSharesOneEventId() =
+        runTest {
+            val store = MemoryPlayStore()
+
+            PlayActions.run(store, CONVERSATION, PlayAction.Probe, EVENT, NOW)
+
+            assertEquals(listOf(EVENT), store.cellWrites.map { it.turnId })
+            assertEquals(EVENT, store.checkWrite?.turnId)
+            assertEquals(SkillCheck.roll(EVENT), store.latestCheck(CONVERSATION)?.roll)
+        }
+
+    private fun failingEvent(): Long {
         var seed = 1L
         val cells = listOf(StateCell(BuiltInPlay.VIGOR, BuiltInPlay.VIGOR_DEFAULT))
         while (SkillCheck.resolve(cells, seed).success) seed += 1
@@ -102,6 +114,8 @@ class PlayActionsTest {
 
     private class MemoryPlayStore : PlayStore {
         val saved = mutableListOf<StateCell>()
+        val cellWrites = mutableListOf<CellWrite>()
+        var checkWrite: CheckWrite? = null
         var failCheck: Boolean = false
         var failAfterDelete: Boolean = false
         private var check: StoredCheck? = null
@@ -129,6 +143,7 @@ class PlayActionsTest {
         override suspend fun pendingCheck(conversationId: Long): StoredCheck? = check?.takeIf { it.pendingPrompt }
 
         override suspend fun saveCell(write: CellWrite) {
+            cellWrites += write
             saved.removeAll { it.path == write.cell.path }
             if (failAfterDelete) error(CELL_FAILED)
             saved += write.cell
@@ -136,6 +151,7 @@ class PlayActionsTest {
 
         override suspend fun saveCheck(write: CheckWrite) {
             if (failCheck) error(CHECK_FAILED)
+            checkWrite = write
             check = write.check.copy(id = nextId, pendingPrompt = true)
             nextId += 1
         }
@@ -156,7 +172,7 @@ class PlayActionsTest {
 
     private companion object {
         const val CONVERSATION = 1L
-        const val SEED = 3L
+        const val EVENT = 3L
         const val NOW = 10L
         const val OLD_COIN = "2"
         const val NEXT_COIN = "5"
