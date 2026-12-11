@@ -146,12 +146,16 @@ class TurnRunnerMemoryTest {
                 assertNotNull(first)
                 assertTrue(contents(first!!.body.readUtf8()).contains(VIGOR_LINE))
                 assertNull(play.pendingCheck(CONVERSATION))
+                // 模型没写占位符，宿主把结果句补在正文末尾。
+                val narrated = runner.host.chat.listMessages(CONVERSATION).last { it.role == ASSISTANT }
+                assertTrue(narrated.content.endsWith(VIGOR_LINE))
                 assertEquals(VIGOR_LINE, play.latestCheck(CONVERSATION)?.changes)
 
                 assertNull(runner.send(request(), onPartial = {}).error)
                 val second = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
                 assertNotNull(second)
-                assertFalse(contents(second!!.body.readUtf8()).contains(VIGOR_LINE))
+                // 结果句已经写进上一条回复的历史里，这里要确认的是不再注入待叙述的判定。
+                assertFalse(contents(second!!.body.readUtf8()).contains(TOKEN_OPEN))
                 assertEquals(VIGOR_LINE, play.latestCheck(CONVERSATION)?.changes)
             } finally {
                 scope.cancel()
@@ -281,7 +285,7 @@ class TurnRunnerMemoryTest {
                 assertNotNull(second)
                 val secondText = contents(second!!.body.readUtf8())
                 assertTrue(secondText.contains(LATER_LINE))
-                assertFalse(secondText.contains(VIGOR_LINE))
+                assertFalse(secondText.contains(FIRST_TOKEN))
                 assertNull(play.pendingCheck(CONVERSATION))
                 assertEquals(LATER_LINE, play.latestCheck(CONVERSATION)?.changes)
             } finally {
@@ -809,6 +813,8 @@ class TurnRunnerMemoryTest {
         const val ASSISTANT = "assistant"
         const val PARTIAL = "半截"
         const val VIGOR_LINE = "体力 80 改为 70。"
+        const val TOKEN_OPEN = "[[check:"
+        const val FIRST_TOKEN = "[[check:1]]"
         const val STORED_VIGOR = "体力 70"
         const val LATER_LINE = "体力 70 改为 60。"
         const val HTTP_UNAVAILABLE = 500

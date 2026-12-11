@@ -1,0 +1,82 @@
+package com.mistbell.tavern.host
+
+import com.mistbell.tavern.capability.BuiltInPlay
+import com.mistbell.tavern.capability.SkillCheck
+import com.mistbell.tavern.capability.StoredCheck
+import com.mistbell.tavern.data.story.StoryOptions
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 结果句由宿主独占：占位符换成规则生成的那一句，漏写补在正文末尾，重复合并成一条。 */
+class CheckNarrationTest {
+    @Test
+    fun placeholderBecomesTheRuleSentence() {
+        val settled = CheckNarration.settle("你推开门。" + token(), check())
+
+        assertEquals("你推开门。" + sentence(), settled)
+        assertFalse(settled.contains("[[check:"))
+    }
+
+    @Test
+    fun missingPlaceholderIsAppendedToTheProse() {
+        val settled = CheckNarration.settle("你推开门。", check())
+
+        assertEquals("你推开门。\n\n" + sentence(), settled)
+    }
+
+    @Test
+    fun appendedSentenceStaysBeforeTheOptionsBlock() {
+        val block = StoryOptions.OPEN + "\n- 进去\n- 离开\n```"
+        val settled = CheckNarration.settle("你推开门。\n" + block, check())
+        val parsed = StoryOptions.parse(settled)
+
+        assertTrue(parsed.parsed)
+        assertEquals(listOf("进去", "离开"), parsed.choices)
+        assertTrue(parsed.prose.endsWith(sentence()))
+    }
+
+    @Test
+    fun repeatedPlaceholderCollapsesToOne() {
+        val settled = CheckNarration.settle("你推开门。" + token() + "然后呢？" + token(), check())
+
+        assertEquals("你推开门。" + sentence() + "然后呢？", settled)
+    }
+
+    @Test
+    fun halfWrittenPlaceholderIsHiddenInPreview() {
+        val preview = CheckNarration.preview("你推开门。[[check:1", check())
+
+        assertEquals("你推开门。", preview)
+    }
+
+    @Test
+    fun noCheckLeavesTheTextAlone() {
+        assertEquals("你推开门。", CheckNarration.settle("你推开门。", null))
+        assertEquals("你推开门。", CheckNarration.preview("你推开门。", null))
+        assertEquals("你推开门。", CheckNarration.settle("你推开门。", check().copy(id = 0L)))
+    }
+
+    private fun token(): String = SkillCheck.token(check())
+
+    private fun sentence(): String = SkillCheck.prose(check())
+
+    private fun check(): StoredCheck =
+        StoredCheck(
+            roll = ROLL,
+            difficulty = BuiltInPlay.DIFFICULTY,
+            modifier = MODIFIER,
+            success = false,
+            changes = CHANGES,
+            id = ID,
+            pendingPrompt = true,
+        )
+
+    private companion object {
+        const val ID = 12L
+        const val ROLL = 4
+        const val MODIFIER = 8
+        const val CHANGES = "体力 80 改为 70。"
+    }
+}

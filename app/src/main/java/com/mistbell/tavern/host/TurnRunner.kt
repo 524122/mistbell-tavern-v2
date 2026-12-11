@@ -6,6 +6,7 @@ import com.mistbell.tavern.capability.KnownFact
 import com.mistbell.tavern.capability.MemoryPrompt
 import com.mistbell.tavern.capability.PlayPrompt
 import com.mistbell.tavern.capability.RecallLines
+import com.mistbell.tavern.capability.StoredCheck
 import com.mistbell.tavern.core.Effect
 import com.mistbell.tavern.core.TurnEvent
 import com.mistbell.tavern.core.TurnMachine
@@ -55,7 +56,7 @@ data class SendOutcome(
  *
  * 状态怎么转由 [TurnMachine] 决定，这里只执行它列出的副作用。
  * 取消时已经收到的回复仍然落库，不回滚用户刚写进去的那句。
- * 半截回复没有把判定说完，不消耗还在等待叙述的那一次。
+ * 半截回复不消耗还在等待叙述的那一次；正常说完时结果句由宿主补进正文。
  */
 class TurnRunner(
     val host: TurnHost,
@@ -76,7 +77,7 @@ class TurnRunner(
             // 它们以前写在 try 之前，异常直接穿过调用方——界面只捕获取消，应用当场崩。
             val provider = host.providers.firstEnabled() ?: error(NO_PROVIDER)
             val assembled = assemble(request, provider)
-            val started = Draft(request, provider, assembled.prompt, assembled.narratedCheckId)
+            val started = Draft(request, provider, assembled.prompt, assembled.narratedCheck)
             draft = started
             drive(started, onPartial, onExtracted)
         } catch (error: CancellationException) {
@@ -155,7 +156,7 @@ class TurnRunner(
         client.stream(request).collect { chunk ->
             if (!chunk.done) {
                 draft.partial += chunk.content
-                onPartial(draft.partial)
+                onPartial(CheckNarration.preview(draft.partial, draft.narratedCheck))
                 draft.state = TurnMachine.reduce(draft.state, TurnEvent.Chunk(chunk.content)).state
             }
         }
@@ -169,12 +170,15 @@ class TurnRunner(
         if (draft.userId == 0L) return
         // 没有正文就不落助手消息：首段到达前点停止，或者网络一上来就失败，
         // 存一条空回复只会让聊天里多一个空白气泡，账本也没有对应的回复可指。
+        // 正常说完才把判定结果句算进正文，半截回复原样留。
+        val text =
+            if (draft.streamCompleted) CheckNarration.settle(draft.partial, draft.narratedCheck) else draft.partial
         if (draft.assistantId == 0L && draft.partial.isNotBlank()) {
             draft.assistantId =
                 host.chat.appendMessage(
                     conversationId = draft.request.conversationId,
                     role = MessageRole.ASSISTANT,
-                    content = draft.partial,
+                    content = text,
                     traceJson = draft.assembly.trace.toJson(),
                     createdAt = clock(),
                 )
@@ -187,7 +191,7 @@ class TurnRunner(
                 variantMessageId = draft.assistantId,
                 createdAt = clock(),
             )
-            val options = StoryOptions.parse(draft.partial)
+            val options = StoryOptions.parse(text)
             if (options.attempted) {
                 host.ledgers.save(
                     conversationId = draft.request.conversationId,
@@ -201,9 +205,9 @@ class TurnRunner(
         }
         // 停下来的半截回复也会进这个函数，只为把已收到的文字留下。
         // 判定要等模型正常说完、并且这段回复已经落库，才算被叙述过。
-        val narratedCheckId = draft.narratedCheckId
-        if (draft.streamCompleted && draft.assistantId != 0L && narratedCheckId != null) {
-            host.play.acknowledgePrompt(draft.request.conversationId, narratedCheckId)
+        val narrated = draft.narratedCheck
+        if (draft.streamCompleted && draft.assistantId != 0L && narrated != null) {
+            host.play.acknowledgePrompt(draft.request.conversationId, narrated.id)
         }
         enqueueIfDue(draft, onExtracted)
     }
@@ -283,11 +287,11 @@ class TurnRunner(
                     play = sheet.prompt,
                 ),
             )
-        return Assembled(prompt, sheet.narratedCheckId)
+        return Assembled(prompt, sheet.narratedCheck)
     }
 
     /**
-     * 玩法关着时交一份空的 [PlayPrompt]，也不记下判定 id。
+     * 玩法关着时交一份空的 [PlayPrompt]，也不记下判定。
      *
      * 最近一次判定留给界面。这里只在玩法开着时带还没叙述过的那一次。
      * 关掉再打开，没讲过的判定仍可以进下一次回复。
@@ -307,7 +311,7 @@ class TurnRunner(
             } else {
                 PlayPrompt()
             }
-        return PromptPlay(prompt, pending?.id?.takeIf { it > 0L })
+        return PromptPlay(prompt, pending?.takeIf { it.id > 0L })
     }
 
     private fun client(provider: ProviderEntity): LlmClient {
@@ -318,19 +322,19 @@ class TurnRunner(
 
     private class PromptPlay(
         val prompt: PlayPrompt,
-        val narratedCheckId: Long?,
+        val narratedCheck: StoredCheck?,
     )
 
     private class Assembled(
         val prompt: PromptAssembly,
-        val narratedCheckId: Long?,
+        val narratedCheck: StoredCheck?,
     )
 
     private class Draft(
         val request: SendRequest,
         val provider: ProviderEntity,
         val assembly: PromptAssembly,
-        val narratedCheckId: Long?,
+        val narratedCheck: StoredCheck?,
     ) {
         var state: TurnState = TurnState.Idle
         var partial: String = ""
