@@ -1,6 +1,5 @@
 package com.mistbell.tavern.ui.chat
 
-import android.database.SQLException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mistbell.tavern.capability.PlayCopy
@@ -155,6 +154,7 @@ class ChatViewModel(
      * 已经结算、还没叙述的判定留着，再打开仍可以讲一次。
      * 结算没完成时再点一次直接丢掉。
      */
+    @Suppress("TooGenericExceptionCaught")
     fun play(action: PlayAction) {
         if (conversationId == 0L || _state.value.sending || _state.value.settling) return
         if (action is PlayAction.SetEnabled) {
@@ -166,10 +166,9 @@ class ChatViewModel(
                         runner.host.chat.setPlayEnabled(conversationId, enabled)
                         refreshMemories()
                         _state.update { it.copy(playNotice = null) }
-                    } catch (error: IllegalStateException) {
-                        _state.update { it.copy(error = error.message) }
-                    } catch (error: SQLException) {
-                        _state.update { it.copy(error = error.message) }
+                    } catch (error: Exception) {
+                        // 什么异常都要变成一条错误：漏出去的异常会当场把应用带崩。
+                        _state.update { it.copy(error = error.message ?: PLAY_FAILED) }
                     } finally {
                         _state.update { it.copy(settling = false) }
                     }
@@ -201,10 +200,9 @@ class ChatViewModel(
                     } else {
                         _state.update { it.copy(playNotice = notice) }
                     }
-                } catch (error: IllegalStateException) {
-                    _state.update { it.copy(error = error.message) }
-                } catch (error: SQLException) {
-                    _state.update { it.copy(error = error.message) }
+                } catch (error: Exception) {
+                    // 什么异常都要变成一条错误：漏出去的异常会当场把应用带崩。
+                    _state.update { it.copy(error = error.message ?: PLAY_FAILED) }
                 } finally {
                     _state.update { it.copy(settling = false) }
                 }
@@ -213,12 +211,18 @@ class ChatViewModel(
     }
 
     /** 锁定之后，抽取不能把这条作废。再点一次解开。 */
+    @Suppress("TooGenericExceptionCaught")
     fun lock(id: Long) {
         viewModelScope.launch {
             val fact = _state.value.memories.firstOrNull { it.id == id } ?: return@launch
             val next = if (fact.status == FactStatus.LOCKED) FactStatus.ACTIVE else FactStatus.LOCKED
-            runner.host.memories.setStatus(id, next)
-            refreshMemories()
+            try {
+                runner.host.memories.setStatus(id, next)
+                refreshMemories()
+            } catch (error: Exception) {
+                // 锁定写不进去也要给一条错误，不能把异常抛出去把应用带崩。
+                _state.update { it.copy(error = error.message ?: PLAY_FAILED) }
+            }
         }
     }
 
@@ -273,5 +277,6 @@ class ChatViewModel(
 
     private companion object {
         const val NOT_READY = "会话还没准备好，稍等一下再发。"
+        const val PLAY_FAILED = "这一步没能完成，稍后再试。"
     }
 }
