@@ -165,24 +165,35 @@ object FactLifecycle {
         name: String,
     ): Boolean =
         raw.split(CLAUSE_BREAKS).any { clause ->
-            clause.contains(name) && REPLACED.any { keyword -> clause.saysReplaced(keyword) }
+            clause.contains(name) && REPLACED.any { keyword -> clause.beside(name, keyword) }
         }
 
     /**
-     * 这一句里是不是真的说了「换掉」。
+     * 换掉的动作是不是就指着这个旧取值。
      *
-     * 否定说法不算：「我没有卖掉铁剑」里有「铁剑」也有「卖掉」，
-     * 说的正是不卖，不能把铁剑作废掉。
+     * 关键词要紧挨着旧取值：「卖掉铁剑」「铁剑换成了钢剑」算；
+     * 「我保留铁剑并卖掉木弓」不算——那卖掉的是木弓。
+     * 关键词前面有否定说法也不算：「我没有卖掉铁剑」说的是不卖。
      */
-    private fun String.saysReplaced(keyword: String): Boolean {
-        var at = indexOf(keyword)
+    private fun String.beside(
+        name: String,
+        keyword: String,
+    ): Boolean {
+        var at = indexOf(name)
         while (at >= 0) {
             val before = substring(0, at)
-            if (NEGATED.none { before.contains(it) }) return true
-            at = indexOf(keyword, at + 1)
+            val right = substring(at + name.length)
+            val hits =
+                (right.startsWith(keyword) && before.notNegating()) ||
+                    (before.endsWith(keyword) && before.dropLast(keyword.length).notNegating())
+            if (hits) return true
+            at = indexOf(name, at + 1)
         }
         return false
     }
+
+    /** 这段话里有没有否定说法。 */
+    private fun String.notNegating(): Boolean = NEGATED.none { contains(it) }
 
     /**
      * 原话里表示「换掉了」的说法。
@@ -221,6 +232,10 @@ object FactLifecycle {
     private val NEGATED =
         listOf(
             "没有",
+            "不会",
+            "不能",
+            "不想",
+            "不愿",
             "没",
             "未",
             "并不",

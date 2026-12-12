@@ -149,6 +149,33 @@ class FactLifecycleTest {
         assertEquals("钢剑", update.inserts.single().objectText)
     }
 
+    /** 换掉的动作得指着旧取值：「卖掉木弓」不能把「铁剑」作废掉。 */
+    @Test
+    fun aReplacementOfAnotherThingInTheSameClauseDoesNotTouchTheOldValue() {
+        val old = fact(1, "旅人", "owns", "铁剑")
+        val update =
+            FactLifecycle.integrate(
+                listOf(old),
+                listOf(fact(0, "旅人", "owns", "盾牌", "我保留铁剑并卖掉木弓，买了盾牌")),
+            )
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertEquals("盾牌", update.inserts.single().objectText)
+    }
+
+    /** 「我不会卖掉铁剑」也是不卖。 */
+    @Test
+    fun aRefusalToSellDoesNotTouchTheOldValue() {
+        val old = fact(1, "旅人", "owns", "铁剑")
+        val update =
+            FactLifecycle.integrate(
+                listOf(old),
+                listOf(fact(0, "旅人", "owns", "盾牌", "我不会卖掉铁剑，只买了盾牌")),
+            )
+
+        assertTrue(update.supersedeIds.isEmpty())
+    }
+
     /** 原话明确换掉了：这一条才作废。 */
     @Test
     fun explicitReplacementStillSupersedes() {
