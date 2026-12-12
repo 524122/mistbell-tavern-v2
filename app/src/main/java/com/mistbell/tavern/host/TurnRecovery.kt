@@ -48,6 +48,47 @@ internal object TurnRecovery {
         }
     }
 
+    /**
+     * 取消是这一轮的主因：恢复写入再失败也不能换掉它。
+     *
+     * 恢复的异常附在取消上一起抛出去，调用方收到的仍然是原来那个取消。
+     * 界面靠取消收尾，换成别的异常就会把玩家点的停止当成保存失败。
+     */
+    suspend fun keepCancellation(
+        error: CancellationException,
+        save: suspend () -> Unit,
+    ): Nothing {
+        try {
+            keep { save() }
+        } catch (recovery: IllegalStateException) {
+            error.addSuppressed(recovery)
+        } catch (recovery: IllegalArgumentException) {
+            error.addSuppressed(recovery)
+        }
+        throw error
+    }
+
+    /**
+     * 锦上添花的动作：失败只记原因，不让整轮失败。
+     *
+     * 抽取排队就属于这种：回复已经落库，抽取排不上不能报成「回复没存下来」。
+     * 取消照旧抛出去，不能被当成失败吞掉。
+     */
+    suspend fun bestEffort(block: suspend () -> Unit): Throwable? {
+        return try {
+            block()
+            null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: IOException) {
+            error
+        } catch (error: IllegalStateException) {
+            error
+        } catch (error: SQLException) {
+            error
+        }
+    }
+
     /** 界面要显示的原因。异常自己没带消息时用调用方给的通用说法。 */
     fun reason(
         failure: Throwable?,

@@ -310,6 +310,30 @@ class TurnRunnerMemoryTest {
             }
         }
 
+    /** 回复只有一个半截占位符：清洗之后没有正文，不留空白气泡。 */
+    @Test
+    fun aStoppedReplyThatIsOnlyAPartialPlaceholderLeavesNoEmptyBubble() =
+        runTest {
+            server.enqueue(sse("[[check:1"))
+            val play = NarratedPlayStore()
+            play.addPending(VIGOR_LINE)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val runner = TurnRunner(host(false, hooks = PlayHooks(play)), scope) { CLOCK }
+                val job =
+                    launch {
+                        val running = coroutineContext[Job] ?: error("no job")
+                        runner.send(request(), onPartial = { running.cancel() })
+                    }
+                job.join()
+                val messages = runner.host.chat.listMessages(CONVERSATION)
+                assertEquals(seed().size + 1, messages.size)
+                assertTrue(messages.none { it.role == ASSISTANT && it.content.isBlank() })
+            } finally {
+                scope.cancel()
+            }
+        }
+
     /** 首段还没到就失败：只留用户那句话，不落一条空白回复。 */
     @Test
     fun networkFailureWithoutTextDoesNotLeaveAnEmptyReply() =

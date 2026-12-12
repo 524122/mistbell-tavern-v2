@@ -108,6 +108,51 @@ class CheckNarrationTest {
         assertEquals("你推开门。", CheckNarration.settle("你推开门。", check().copy(id = 0L)))
     }
 
+    /** 结果句只写在选项里：正文要补一句，选项里那一句不能留着。 */
+    @Test
+    fun aSentenceCopiedIntoAnOptionIsNotKeptInTheChoice() {
+        val reply = "你推开门。\n" + StoryOptions.OPEN + "\n- " + sentence() + "\n- 离开\n" + FENCE
+        val settled = CheckNarration.settle(reply, check())
+
+        assertFalse(settled.contains(StoryOptions.OPEN))
+        assertEquals(1, Regex(Regex.escape(sentence())).findAll(settled).count())
+    }
+
+    /** 中断时结果句只在选项里：正文没讲过，判定不能算叙述过。 */
+    @Test
+    fun aSentenceOnlyInAnOptionDoesNotNarrateTheCheck() {
+        val reply = "你推开门。\n" + StoryOptions.OPEN + "\n- " + sentence() + "\n- 离开\n" + FENCE
+        val partial = CheckNarration.partial(reply, check())
+
+        assertFalse(CheckNarration.narrated(partial, check()))
+    }
+
+    /** 正文有占位符、选项抄了原句：预览里的正文要保住结果句。 */
+    @Test
+    fun aCopiedSentenceInAnOptionDoesNotEmptyTheProsePlaceholder() {
+        val reply = "你推开门。" + token() + "\n" + StoryOptions.OPEN + "\n- " + sentence() + "\n- 离开\n" + FENCE
+        val preview = CheckNarration.preview(reply, check())
+
+        assertTrue(preview.contains(sentence()))
+    }
+
+    /** 清洗后重名的选项不能写成块：解析会失败，整块会被当成正文留在消息里。 */
+    @Test
+    fun duplicateLabelsAfterCleaningDoNotProduceABlock() {
+        val reply = "你推开门。\n" + StoryOptions.OPEN + "\n- 进去" + token() + "\n- 进去\n" + FENCE
+        val settled = CheckNarration.settle(reply, check())
+
+        assertFalse(settled.contains(StoryOptions.OPEN))
+        assertTrue(settled.endsWith(sentence()))
+    }
+
+    /** 占位符只写了一半（连冒号都还没有）：预览和落库都要藏起来。 */
+    @Test
+    fun aHalfWrittenTokenWithoutTheColonIsHidden() {
+        assertEquals("你推开门。", CheckNarration.preview("你推开门。[[chec", check()))
+        assertEquals("你推开门。", CheckNarration.partial("你推开门。[[chec", check()))
+    }
+
     private fun token(): String = SkillCheck.token(check())
 
     private fun sentence(): String = SkillCheck.prose(check())
@@ -124,6 +169,7 @@ class CheckNarrationTest {
         )
 
     private companion object {
+        const val FENCE = "```"
         const val ID = 12L
         const val ROLL = 4
         const val MODIFIER = 8

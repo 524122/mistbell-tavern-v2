@@ -80,8 +80,11 @@ class TurnRunner(
             drive(started, onPartial, onExtracted)
         } catch (error: CancellationException) {
             // 取消时已经读到的半截回复要留下。保存自己失败也不能把取消吞掉：界面靠它收尾。
-            draft?.let { TurnRecovery.keep { saveSettled(it, onExtracted) } }
-            throw error
+            // 恢复再失败更不能换掉取消：取消是这一轮的主因。
+            val current = draft
+            TurnRecovery.keepCancellation(error) {
+                current?.let { saveSettled(it, onExtracted) }
+            }
         } catch (error: IOException) {
             failure = error
         } catch (error: IllegalStateException) {
@@ -96,7 +99,13 @@ class TurnRunner(
                 // 中途失败：屏幕上已经读到的半截回复要留下，不能落库失败就凭空消失。
                 // 保存自己再失败也只是这一轮没存成，不能把异常抛给界面把应用带崩。
                 val recovery = TurnRecovery.keep { saveSettled(current, onExtracted) }
-                val lost = if (recovery == null) "" else " 半截回复没能存下来：" + TurnRecovery.reason(recovery, UNKNOWN)
+                // 回复已经落库时不能再报「没能存下来」：抽取没排上是另一回事。
+                val lost =
+                    when {
+                        recovery != null -> " 半截回复没能存下来：" + TurnRecovery.reason(recovery, UNKNOWN)
+                        current.enqueueFailure != null -> " 记忆抽取这次没排上，下一轮再试。"
+                        else -> ""
+                    }
                 val reason = TurnRecovery.reason(failure, SEND_FAILED)
                 SendOutcome(error = reason + lost, userSaved = current.userId != 0L)
             }
@@ -197,7 +206,9 @@ class TurnRunner(
         var assistantId = draft.assistantId
         var ledgerSaved = draft.ledgerSaved
         host.transactions {
-            if (assistantId == 0L && draft.partial.isNotBlank()) {
+            // 收到的片段要有内容，清洗之后也得剩下正文：
+            // 半截占位符洗完是空串，照插会留下一条空白气泡，账本也没有对应的回复可指。
+            if (assistantId == 0L && draft.partial.isNotBlank() && text.isNotBlank()) {
                 assistantId =
                     host.chat.appendMessage(
                         conversationId = draft.request.conversationId,
@@ -235,7 +246,9 @@ class TurnRunner(
         }
         draft.assistantId = assistantId
         draft.ledgerSaved = ledgerSaved
-        enqueueIfDue(draft, onExtracted)
+        // 抽取排队失败不影响这一轮：回复已经落库，不能报成「没能存下来」。
+        // 失败记在草稿上，下一轮还能再排。
+        draft.enqueueFailure = TurnRecovery.bestEffort { enqueueIfDue(draft, onExtracted) }
     }
 
     private suspend fun enqueueIfDue(
@@ -371,6 +384,9 @@ class TurnRunner(
 
         /** 模型流正常结束才为真。点停止时回复仍落库，但这轮还没把判定叙述完。 */
         var streamCompleted: Boolean = false
+
+        /** 抽取排队失败的原因。回复已经落库，这只是没排上抽取，不是这一轮失败。 */
+        var enqueueFailure: Throwable? = null
     }
 
     private companion object {
