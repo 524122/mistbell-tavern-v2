@@ -165,8 +165,24 @@ object FactLifecycle {
         name: String,
     ): Boolean =
         raw.split(CLAUSE_BREAKS).any { clause ->
-            clause.contains(name) && REPLACED.any { clause.contains(it) }
+            clause.contains(name) && REPLACED.any { keyword -> clause.saysReplaced(keyword) }
         }
+
+    /**
+     * 这一句里是不是真的说了「换掉」。
+     *
+     * 否定说法不算：「我没有卖掉铁剑」里有「铁剑」也有「卖掉」，
+     * 说的正是不卖，不能把铁剑作废掉。
+     */
+    private fun String.saysReplaced(keyword: String): Boolean {
+        var at = indexOf(keyword)
+        while (at >= 0) {
+            val before = substring(0, at)
+            if (NEGATED.none { before.contains(it) }) return true
+            at = indexOf(keyword, at + 1)
+        }
+        return false
+    }
 
     /**
      * 原话里表示「换掉了」的说法。
@@ -200,6 +216,20 @@ object FactLifecycle {
 
     /** 分句符：换掉的动作和旧取值必须在同一句里。 */
     private val CLAUSE_BREAKS = Regex("[，、。；！？\n,.;!?]")
+
+    /** 否定说法：出现在「换掉」之前就不算换掉。 */
+    private val NEGATED =
+        listOf(
+            "没有",
+            "没",
+            "未",
+            "并不",
+            "并未",
+            "尚未",
+            "还没",
+            "从未",
+            "不曾",
+        )
 
     private const val OTHER = "other"
     private const val MIN_NAME = 2

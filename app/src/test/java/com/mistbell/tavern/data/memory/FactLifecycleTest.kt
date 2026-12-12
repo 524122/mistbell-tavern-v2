@@ -135,6 +135,20 @@ class FactLifecycleTest {
         assertEquals("盾牌", update.inserts.single().objectText)
     }
 
+    /** 否定说法不算换掉：「我没有卖掉铁剑」不能把铁剑作废掉。 */
+    @Test
+    fun aNegatedReplacementDoesNotTouchTheOldValue() {
+        val old = fact(1, "旅人", "owns", "铁剑")
+        val update =
+            FactLifecycle.integrate(
+                listOf(old),
+                listOf(fact(0, "旅人", "owns", "钢剑", "我没有卖掉铁剑")),
+            )
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertEquals("钢剑", update.inserts.single().objectText)
+    }
+
     /** 原话明确换掉了：这一条才作废。 */
     @Test
     fun explicitReplacementStillSupersedes() {
