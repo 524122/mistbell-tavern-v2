@@ -304,10 +304,9 @@ private fun MemoryPanel(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                // 限高算在整张卡片上：卡片自己的内边距也算占高，
-                // 限在里面的那一列上，卡片会比预算高一截。
-                .heightIn(max = maxHeight),
+                // 限高要在外层：限高之内再套 padding，卡片加上 padding 会比预算高一截。
+                .heightIn(max = maxHeight)
+                .padding(horizontal = 16.dp),
     ) {
         Column(
             // 面板自己可滚动：事实多了不能把消息列表挤没。
@@ -347,9 +346,9 @@ private fun TracePanel(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
-                // 限高算在整张卡片上：卡片自己的内边距也算占高。
-                .heightIn(max = maxHeight),
+                // 限高要在外层：限高之内再套 padding，卡片加上 padding 会比预算高一截。
+                .heightIn(max = maxHeight)
+                .padding(16.dp),
     ) {
         Column(
             // 溯源分段多了同理：可滚动，别把输入栏挤出屏幕。
