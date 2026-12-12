@@ -123,7 +123,31 @@ class ChatViewModelPlayTest {
             assertFalse(viewModel.state.value.sending)
         }
 
-    private fun viewModel(play: PlayStore): ChatViewModel {
+    /** 发送还在等的时候又改了草稿：失败回填不能把用户新写的内容盖掉。 */
+    @Test
+    fun aDraftTypedWhileSendingSurvivesTheFailure() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val viewModel = viewModel(GatePlayStore(), gate)
+            viewModel.load(CHARACTER)
+            viewModel.onInputChange("在吗")
+            viewModel.send()
+            assertTrue(viewModel.state.value.sending)
+
+            viewModel.onInputChange("算了，换一句")
+            gate.complete(Unit)
+            assertFalse(viewModel.state.value.sending)
+            assertNotNull(viewModel.state.value.error)
+            assertEquals("算了，换一句", viewModel.state.value.input)
+        }
+
+    /**
+     * providerGate 卡在选提供商这一步：这轮还在等的时候，界面上的草稿可以被改。
+     */
+    private fun viewModel(
+        play: PlayStore,
+        providerGate: CompletableDeferred<Unit>? = null,
+    ): ChatViewModel {
         val conversation =
             ConversationEntity(
                 id = CONVERSATION,
@@ -135,7 +159,7 @@ class ChatViewModelPlayTest {
         val host =
             TurnHost(
                 chat = ChatRepository(ConversationDaoStub(conversation), MessageDaoStub()),
-                providers = ProviderRepository(ProviderDaoStub(), SecretStub()),
+                providers = ProviderRepository(ProviderDaoStub(providerGate), SecretStub()),
                 books = WorldBookRepository(WorldBookDaoStub()),
                 settings = SettingsRepository(SettingsDaoStub()),
                 memories = MemoryRepository(MemoryDaoStub()),
@@ -266,12 +290,18 @@ class ChatViewModelPlayTest {
         override suspend fun deleteById(id: Long) = Unit
     }
 
-    private class ProviderDaoStub : ProviderDao {
+    private class ProviderDaoStub(
+        private val gate: CompletableDeferred<Unit>? = null,
+    ) : ProviderDao {
         override fun observeAll(): Flow<List<ProviderEntity>> = emptyFlow()
 
         override suspend fun getById(id: Long): ProviderEntity? = null
 
-        override suspend fun getFirstEnabled(): ProviderEntity? = null
+        override suspend fun getFirstEnabled(): ProviderEntity? {
+            // 卡在这里等闸门：这一轮还没开始，界面上的草稿可以随便改。
+            gate?.await()
+            return null
+        }
 
         override suspend fun upsert(entity: ProviderEntity): Long = entity.id
 

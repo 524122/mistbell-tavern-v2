@@ -25,24 +25,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mistbell.tavern.capability.BuiltInPlay
 import com.mistbell.tavern.capability.PlayCopy
 import com.mistbell.tavern.capability.PlayRow
 import com.mistbell.tavern.capability.StateType
-
-private const val EXPANDED_MAX = 240
-
-/**
- * 玩法条要画的东西。收成一个参数，避免 [PlayHud] 的参数个数越过检查。
- */
-data class PlayHudState(
-    val rows: List<PlayRow> = emptyList(),
-    val checkText: String? = null,
-    val notice: String? = null,
-    val checkPending: Boolean = false,
-    val enabled: Boolean = true,
-)
 
 /**
  * 宿主画的玩法条。只有玩法开着才组合进来。
@@ -53,12 +41,20 @@ data class PlayHudState(
 @Composable
 fun PlayHud(
     state: PlayHudState,
+    maxHeight: Dp,
     onWrite: (String, String) -> Unit,
     onProbe: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        // 限高并自己滚：键盘弹起时玩法条不能把消息区挤没，
+        // 展开之后超出高度的内容就在条里滚。
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(PlayCopy.INTRO, style = MaterialTheme.typography.bodySmall)
@@ -101,11 +97,9 @@ private fun PlayBody(
     onWrite: (String, String) -> Unit,
 ) {
     Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = EXPANDED_MAX.dp)
-                .verticalScroll(rememberScrollState()),
+        // 玩法条整体限高并可滚，这里不再单独限高：
+        // 两个纵向滚动套在一起，内层会把外层的手势全吃掉。
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(PlayCopy.PROBE, style = MaterialTheme.typography.bodySmall)

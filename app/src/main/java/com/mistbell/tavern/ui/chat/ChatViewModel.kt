@@ -67,6 +67,13 @@ class ChatViewModel(
     private var conversationId = 0L
     private var job: Job? = null
 
+    /**
+     * 发送期间用户又改了输入框。
+     *
+     * 失败回填草稿时要用：用户新写的那句不能被失败的话盖掉。
+     */
+    private var inputTouchedWhileSending = false
+
     fun load(characterId: Long) {
         viewModelScope.launch {
             val entity = characterRepository.get(characterId) ?: return@launch
@@ -84,6 +91,8 @@ class ChatViewModel(
     }
 
     fun onInputChange(value: String) {
+        // 发送期间又改了草稿：失败回填时不能把用户新写的内容盖掉。
+        if (_state.value.sending) inputTouchedWhileSending = true
         _state.update { it.copy(input = value) }
     }
 
@@ -97,6 +106,7 @@ class ChatViewModel(
             return
         }
         val request = SendRequest(conversationId, loadedCharacterId, card, text)
+        inputTouchedWhileSending = false
         job =
             viewModelScope.launch {
                 _state.update {
@@ -118,13 +128,15 @@ class ChatViewModel(
                         throw error
                     }
                 _state.update {
+                    // 用户这句话没落库就失败了：把刚清掉的草稿还回去，别让它凭空消失。
+                    // 但等待期间用户又写了新的，就保留新的：盖掉等于把用户刚写的话弄丢。
+                    val restore = outcome.error != null && !outcome.userSaved && !inputTouchedWhileSending
                     it.copy(
                         streamingText = "",
                         sending = false,
                         error = outcome.error,
                         trace = outcome.trace ?: it.trace,
-                        // 用户这句话没落库就失败了：把刚清掉的草稿还回去，别让它凭空消失。
-                        input = if (outcome.error != null && !outcome.userSaved) text else it.input,
+                        input = if (restore) text else it.input,
                     )
                 }
                 refreshMemories()

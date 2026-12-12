@@ -32,13 +32,18 @@ class CharacterEditViewModel(
         viewModelScope.launch {
             val entity = characterRepository.get(id) ?: return@launch
             createdAt = entity.createdAt
-            CardParser.parse(entity.cardJson)?.let { _card.value = it }
+            val parsed = CardParser.parse(entity.cardJson) ?: return@launch
+            // 旧数据的卡里没有名字，实体名却还在：按实体名填回去。
+            // 不然只改一句描述也会被「先起个名字」拦住。
+            _card.value = if (parsed.name.isBlank()) parsed.copy(name = entity.name) else parsed
         }
     }
 
     fun update(transform: (CharacterCard) -> CharacterCard) {
-        _card.value = transform(_card.value)
-        _nameError.value = null
+        val next = transform(_card.value)
+        // 只有名字变了才清提示：改描述不该把「先起个名字」抹掉。
+        if (next.name != _card.value.name) _nameError.value = null
+        _card.value = next
     }
 
     fun save(onSaved: (Long) -> Unit) {

@@ -91,6 +91,8 @@ fun ProviderSettingsScreen(
         ProviderSettingsContent(
             providers = providers,
             form = form,
+            // 编辑对象换了就要重来一次：明文状态不能从一个提供商带到另一个。
+            resetKey = editing?.id ?: 0L,
             padding = padding,
             actions =
                 ProviderActions(
@@ -122,6 +124,7 @@ fun ProviderSettingsScreen(
 private fun ProviderSettingsContent(
     providers: List<ProviderEntity>,
     form: ProviderFormState,
+    resetKey: Long,
     padding: PaddingValues,
     actions: ProviderActions,
 ) {
@@ -141,7 +144,7 @@ private fun ProviderSettingsContent(
                 onDelete = { actions.onDelete(provider.id) },
             )
         }
-        ProviderForm(form = form, onChange = actions.onFormChange)
+        ProviderForm(form = form, resetKey = resetKey, onChange = actions.onFormChange)
         Button(onClick = actions.onSave) { Text("保存提供商") }
     }
 }
@@ -170,6 +173,7 @@ private fun ProviderRow(
 @Composable
 private fun ProviderForm(
     form: ProviderFormState,
+    resetKey: Long,
     onChange: (ProviderFormState) -> Unit,
 ) {
     OutlinedTextField(
@@ -195,7 +199,9 @@ private fun ProviderForm(
     )
     // 默认遮罩：Keystore 只保护存下来的密文，保护不了正在屏幕上显示的明文。
     // 录屏、投屏或旁人看一眼就泄露了，要看再点「显示」。
-    var showKey by remember { mutableStateOf(false) }
+    // 换了一个提供商、或者存完回到新建，明文状态都跟着重来：
+    // 不然上一个提供商的明文会留在新表单里。
+    var showKey by remember(resetKey) { mutableStateOf(false) }
     OutlinedTextField(
         value = form.apiKey,
         onValueChange = { value -> onChange(form.copy(apiKey = value)) },

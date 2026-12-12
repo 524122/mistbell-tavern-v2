@@ -95,7 +95,8 @@ private fun CardField(
         label = { Text(label) },
         singleLine = singleLine,
         isError = error != null,
-        supportingText = { error?.let { Text(it) } },
+        // 没有错误就不占 supportingText 的位置：空插槽照样把表单撑长。
+        supportingText = if (error == null) null else ({ Text(error) }),
         modifier = Modifier.fillMaxWidth(),
     )
 }
