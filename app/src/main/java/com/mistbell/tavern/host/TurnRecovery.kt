@@ -1,11 +1,9 @@
 package com.mistbell.tavern.host
 
-import android.database.SQLException
 import com.mistbell.tavern.data.local.entity.MessageEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /**
  * 一轮收尾时的恢复与错误映射。
@@ -14,23 +12,25 @@ import java.io.IOException
  * 界面只捕获取消，漏出去的异常会当场把应用带崩。取消要原样抛回去，不能被当成保存失败吞掉。
  */
 internal object TurnRecovery {
-    /** 留下已经读到的半截回复，返回保存自己失败的原因；存下来了就是空。 */
+    /**
+     * 留下已经读到的半截回复，返回保存自己失败的原因；存下来了就是空。
+     *
+     * 除了取消，什么异常都要接住：界面只捕获取消，漏出去的异常会当场把应用带崩。
+     */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun keep(save: suspend () -> Unit): Throwable? {
         return try {
             withContext(NonCancellable) { save() }
             null
         } catch (error: CancellationException) {
             throw error
-        } catch (error: IOException) {
-            error
-        } catch (error: IllegalStateException) {
-            error
-        } catch (error: SQLException) {
+        } catch (error: Exception) {
             error
         }
     }
 
-    /** 回读这一轮的消息，给溯源用。 */
+    /** 回读这一轮的消息，给溯源用。回读失败也不能让异常穿出去。 */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun readBack(
         host: TurnHost,
         conversationId: Long,
@@ -39,11 +39,7 @@ internal object TurnRecovery {
             Result.success(host.chat.listMessages(conversationId))
         } catch (error: CancellationException) {
             throw error
-        } catch (error: IOException) {
-            Result.failure(error)
-        } catch (error: IllegalStateException) {
-            Result.failure(error)
-        } catch (error: SQLException) {
+        } catch (error: Exception) {
             Result.failure(error)
         }
     }
@@ -78,17 +74,14 @@ internal object TurnRecovery {
      * 抽取排队就属于这种：回复已经落库，抽取排不上不能报成「回复没存下来」。
      * 取消照旧抛出去，不能被当成失败吞掉。
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun bestEffort(block: suspend () -> Unit): Throwable? {
         return try {
             block()
             null
         } catch (error: CancellationException) {
             throw error
-        } catch (error: IOException) {
-            error
-        } catch (error: IllegalStateException) {
-            error
-        } catch (error: SQLException) {
+        } catch (error: Exception) {
             error
         }
     }
