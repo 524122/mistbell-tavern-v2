@@ -76,6 +76,8 @@ fun ProviderSettingsScreen(
             factory = viewModelFactory { ProviderSettingsViewModel(container.providerRepository) },
         )
     val providers by viewModel.providers.collectAsStateWithLifecycle()
+    // 端点在局域网时要「本地网络访问」权限：没给就连不上，只能在保存时问一次。
+    val requestLocalNetwork = rememberLocalNetworkRequest()
     var editing by remember { mutableStateOf<ProviderEntity?>(null) }
     var form by remember { mutableStateOf(ProviderFormState()) }
     // 表单序号：换编辑对象、存完回到新建，序号都变一次，表单里的明文状态跟着重来。
@@ -109,6 +111,7 @@ fun ProviderSettingsScreen(
                     },
                     onDelete = viewModel::delete,
                     onSave = {
+                        val address = form.baseUrl
                         viewModel.save(
                             ProviderEntity(
                                 id = editing?.id ?: 0L,
@@ -125,6 +128,9 @@ fun ProviderSettingsScreen(
                         form = ProviderFormState()
                         // 存完回到新建：下一个表单要重新遮罩。
                         formSerial += 1
+                        // 存的是本机或局域网里的地址：顺手把权限要过来，
+                        // 不然发送时只会看到一条连接超时。
+                        requestLocalNetwork(address)
                     },
                 ),
         )

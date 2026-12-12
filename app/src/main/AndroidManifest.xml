@@ -4,6 +4,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!--
+        ACCESS_LOCAL_NETWORK：Android 16 起的本地网络访问权限（运行时申请）。
+        用户常把模型服务放在本机或局域网（Ollama、LM Studio、自建网关），
+        targetSdk 37 上没有它，私网地址一律连不上，界面上只看到一条连接超时。
+        权限在保存这类端点时申请。
+    -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!--
         allowBackup=false：数据只在本机，不随系统自动备份上云（旧仓库曾把这条当安全缺陷修）。
 
         usesCleartextTraffic：放行 http:// 端点。用户常把模型服务放在本机或局域网

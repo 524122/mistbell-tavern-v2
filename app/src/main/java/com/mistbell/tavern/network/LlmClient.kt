@@ -119,7 +119,24 @@ class LlmClient(
                 scope.close()
                 return
             }
-            scope.close(t ?: IOException("模型请求失败：" + (response?.code?.toString() ?: "未知状态")))
+            scope.close(failure(t, response))
+        }
+
+        /**
+         * 连本机或局域网失败时补一句说明。
+         *
+         * Android 16 起这类地址要「本地网络访问」权限：没给就只看到一条连接超时，
+         * 界面上看不出是权限的事。
+         */
+        private fun failure(
+            cause: Throwable?,
+            response: Response?,
+        ): Throwable {
+            if (cause !is IOException) {
+                return cause ?: IOException("模型请求失败：" + (response?.code?.toString() ?: "未知状态"))
+            }
+            val text = cause.message.orEmpty()
+            return if (LocalEndpoint.isLocal(baseUrl)) IOException(text + LocalEndpoint.HINT) else cause
         }
 
         override fun onClosed(eventSource: EventSource) {
