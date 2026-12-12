@@ -1,6 +1,5 @@
 package com.mistbell.tavern.host
 
-import android.database.SQLException
 import com.mistbell.tavern.capability.HistoryLine
 import com.mistbell.tavern.capability.KnownFact
 import com.mistbell.tavern.capability.MemoryPrompt
@@ -31,7 +30,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import java.io.IOException
 
 /** 一轮发送要的输入。历史在外壳里现读，不让界面把快照传来传去。 */
 data class SendRequest(
@@ -63,6 +61,7 @@ class TurnRunner(
 ) {
     private val extractor = PhaseExtractor(host, scope, clock)
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun send(
         request: SendRequest,
         onExtracted: suspend () -> Unit = {},
@@ -85,11 +84,9 @@ class TurnRunner(
             TurnRecovery.keepCancellation(error) {
                 current?.let { saveSettled(it, onExtracted) }
             }
-        } catch (error: IOException) {
-            failure = error
-        } catch (error: IllegalStateException) {
-            failure = error
-        } catch (error: SQLException) {
+        } catch (error: Exception) {
+            // 除了取消，什么异常都要变成一条错误：界面只捕获取消，
+            // 漏出去的异常（事务里的运行时异常也算）会当场把应用带崩。
             failure = error
         }
         val current = draft
