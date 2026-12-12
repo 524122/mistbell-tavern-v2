@@ -58,13 +58,18 @@ internal object TurnRecovery {
         error: CancellationException,
         save: suspend () -> Unit,
     ): Nothing {
-        try {
-            keep { save() }
-        } catch (recovery: IllegalStateException) {
-            error.addSuppressed(recovery)
-        } catch (recovery: IllegalArgumentException) {
-            error.addSuppressed(recovery)
-        }
+        val failure =
+            try {
+                keep { save() }
+            } catch (recovery: IllegalStateException) {
+                error.addSuppressed(recovery)
+                null
+            } catch (recovery: IllegalArgumentException) {
+                error.addSuppressed(recovery)
+                null
+            }
+        // keep 自己接住的失败也要附上去：取消是主因，但恢复没成的事得留个记录。
+        failure?.let { error.addSuppressed(it) }
         throw error
     }
 

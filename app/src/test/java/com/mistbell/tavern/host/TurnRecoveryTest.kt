@@ -31,6 +31,21 @@ class TurnRecoveryTest {
         }
 
     @Test
+    fun aRecoveryFailureCaughtByKeepIsAlsoAttached() =
+        runTest {
+            val original = CancellationException("玩家点了停止")
+            var thrown: CancellationException? = null
+            try {
+                TurnRecovery.keepCancellation(original) { throw IOException("库写不进去") }
+            } catch (error: CancellationException) {
+                thrown = error
+            }
+
+            assertSame(original, thrown)
+            assertEquals(1, thrown?.suppressed?.size)
+        }
+
+    @Test
     fun bestEffortReportsTheFailureInsteadOfThrowing() =
         runTest {
             val failure = TurnRecovery.bestEffort { throw IOException("库读不出来") }
