@@ -154,7 +154,8 @@ private fun MessageList(
             val latest = message.id == state.messages.lastOrNull()?.id && !state.sending
             MessageBubble(
                 role = message.role,
-                content = parsed?.prose ?: message.content,
+                // 选项块没解析出来时，标记换成一句说明，原文一个字不动。
+                content = parsed?.let { optionsDisplay(it.prose, it) } ?: message.content,
                 choices = if (latest && parsed != null && parsed.parsed) parsed.choices else emptyList(),
                 onChoose = onChoose,
             )
