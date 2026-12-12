@@ -148,12 +148,25 @@ object FactLifecycle {
         old: MemoryFact,
     ): Boolean {
         val objectText = old.objectText
-        val raw = fact.rawText
         val longEnough = objectText.length >= MIN_NAME
         val anotherThing = fact.objectText.contains(objectText)
-        val replaced = raw.contains(objectText) && REPLACED.any { raw.contains(it) }
+        val replaced = replacedBeside(fact.rawText, objectText)
         return longEnough && !anotherThing && replaced
     }
+
+    /**
+     * 旧取值所在的那一句里有没有「换掉」的说法。
+     *
+     * 换掉的动作得指着这个旧取值才算：「我保留铁剑，卖掉木弓，买了盾牌」里
+     * 卖掉的是木弓，铁剑是要留着的。按分句符把原话切成一句一句，只看同一句。
+     */
+    private fun replacedBeside(
+        raw: String,
+        name: String,
+    ): Boolean =
+        raw.split(CLAUSE_BREAKS).any { clause ->
+            clause.contains(name) && REPLACED.any { clause.contains(it) }
+        }
 
     /**
      * 原话里表示「换掉了」的说法。
@@ -184,6 +197,9 @@ object FactLifecycle {
             "不要了",
             "不喜欢",
         )
+
+    /** 分句符：换掉的动作和旧取值必须在同一句里。 */
+    private val CLAUSE_BREAKS = Regex("[，、。；！？\n,.;!?]")
 
     private const val OTHER = "other"
     private const val MIN_NAME = 2
