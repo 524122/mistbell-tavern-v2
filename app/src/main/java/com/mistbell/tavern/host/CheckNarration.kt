@@ -113,8 +113,13 @@ object CheckNarration {
     private fun strip(text: String): String {
         val open = text.lastIndexOf(OPEN)
         val cut = if (open >= 0 && !text.substring(open).contains(CLOSE)) open else text.length
+        val head = TOKEN.replace(text.substring(0, cut), "")
+        // 没收尾的占位符：后面跟的是编号就丢掉（标记还没写完），
+        // 跟的是正文就留着（模型写了标记，却把结果句直接写在后面）。
+        val tail = if (cut < text.length) text.substring(cut + OPEN.length) else ""
+        val rest = if (tail.all { it.isDigit() }) "" else tail
         // 结尾只写了半个占位符（连冒号都还没到）也要藏起来：原样入库就成了没人看得懂的标记。
-        return TRAILING.replace(TOKEN.replace(text.substring(0, cut), ""), "")
+        return TRAILING.replace(head + rest, "")
     }
 
     /**

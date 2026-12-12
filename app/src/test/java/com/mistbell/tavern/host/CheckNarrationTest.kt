@@ -153,6 +153,16 @@ class CheckNarrationTest {
         assertEquals("你推开门。", CheckNarration.partial("你推开门。[[chec", check()))
     }
 
+    /** 模型写了标记却把结果句直接写在后面：结果句不能被清洗掉。 */
+    @Test
+    fun aSentenceAfterAnUnfinishedTokenIsKept() {
+        val reply = "门开了。[[check:" + sentence()
+        val settled = CheckNarration.settle(reply, check())
+
+        assertTrue(settled.contains(sentence()))
+        assertTrue(CheckNarration.narrated(settled, check()))
+    }
+
     private fun token(): String = SkillCheck.token(check())
 
     private fun sentence(): String = SkillCheck.prose(check())

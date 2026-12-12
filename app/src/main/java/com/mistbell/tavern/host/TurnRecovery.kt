@@ -54,6 +54,7 @@ internal object TurnRecovery {
      * 恢复的异常附在取消上一起抛出去，调用方收到的仍然是原来那个取消。
      * 界面靠取消收尾，换成别的异常就会把玩家点的停止当成保存失败。
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun keepCancellation(
         error: CancellationException,
         save: suspend () -> Unit,
@@ -61,10 +62,8 @@ internal object TurnRecovery {
         val failure =
             try {
                 keep { save() }
-            } catch (recovery: IllegalStateException) {
-                error.addSuppressed(recovery)
-                null
-            } catch (recovery: IllegalArgumentException) {
+            } catch (recovery: Exception) {
+                // 这里要接住的是任何恢复异常：漏一种，原始取消就换成了别的异常。
                 error.addSuppressed(recovery)
                 null
             }

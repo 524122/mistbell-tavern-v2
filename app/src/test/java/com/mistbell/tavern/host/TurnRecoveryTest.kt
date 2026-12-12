@@ -45,6 +45,22 @@ class TurnRecoveryTest {
             assertEquals(1, thrown?.suppressed?.size)
         }
 
+    /** 恢复时抛任何异常都不能换掉原始取消。 */
+    @Test
+    fun anyRecoveryFailureKeepsTheOriginalCancellation() =
+        runTest {
+            val original = CancellationException("玩家点了停止")
+            var thrown: CancellationException? = null
+            try {
+                TurnRecovery.keepCancellation(original) { throw NoSuchElementException("缺少记录") }
+            } catch (error: CancellationException) {
+                thrown = error
+            }
+
+            assertSame(original, thrown)
+            assertEquals(1, thrown?.suppressed?.size)
+        }
+
     @Test
     fun bestEffortReportsTheFailureInsteadOfThrowing() =
         runTest {
