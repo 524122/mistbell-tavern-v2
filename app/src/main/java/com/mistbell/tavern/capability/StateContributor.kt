@@ -69,7 +69,9 @@ object StateContributor {
         key: StateKey,
         value: String,
     ): String {
-        val shown = if (value.isEmpty()) EMPTY else value
+        // 模型和玩家看到同一套词：提示词里写「从容」，不是 calm。
+        // 库存里仍存英文原值，模型写状态也不走这条路（状态只能由规则或玩家写）。
+        val shown = if (value.isEmpty()) EMPTY else PlayCopy.shown(value)
         return BuiltInPlay.label(key.path) + " " + shown
     }
 }
