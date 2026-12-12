@@ -23,6 +23,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,6 +76,9 @@ fun ProviderSettingsScreen(
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<ProviderEntity?>(null) }
     var form by remember { mutableStateOf(ProviderFormState()) }
+    // 表单序号：换编辑对象、存完回到新建，序号都变一次，表单里的明文状态跟着重来。
+    // 只看编辑对象的编号不够：新建时它一直是 0，连续新建两个就会带着明文。
+    var formSerial by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(editing) {
         editing?.let { form = ProviderFormState(name = it.name, baseUrl = it.baseUrl, model = it.model) }
@@ -91,13 +95,16 @@ fun ProviderSettingsScreen(
         ProviderSettingsContent(
             providers = providers,
             form = form,
-            // 编辑对象换了就要重来一次：明文状态不能从一个提供商带到另一个。
-            resetKey = editing?.id ?: 0L,
+            // 表单换了就要重来一次：明文状态不能从一个提供商带到另一个。
+            resetKey = formSerial.toLong(),
             padding = padding,
             actions =
                 ProviderActions(
                     onFormChange = { form = it },
-                    onEdit = { editing = it },
+                    onEdit = {
+                        editing = it
+                        formSerial += 1
+                    },
                     onDelete = viewModel::delete,
                     onSave = {
                         viewModel.save(
@@ -114,6 +121,8 @@ fun ProviderSettingsScreen(
                         )
                         editing = null
                         form = ProviderFormState()
+                        // 存完回到新建：下一个表单要重新遮罩。
+                        formSerial += 1
                     },
                 ),
         )

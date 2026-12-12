@@ -30,12 +30,25 @@ internal fun tailOverflow(
 ): Int = tailEnd + afterContentPadding - viewportEndOffset
 
 /**
- * 用户往上翻才停止跟随。
+ * 用户往回翻才停止跟随。
  *
  * 只有用户自己拖动或甩动才算：程序补滚走的是 SideEffect。
- * 把程序滚动当成用户上翻，消息区就再也贴不回底部。
+ * 符号约定跟着 Compose 走：正数是往前（新的消息），负数是往回（早的消息）。
+ * 还要真的滚动了才作数：拖不动的时候不取消跟随，
+ * 不然一条短消息就能把跟随标记关掉，后面新消息不再贴底。
  */
 internal fun userScrolledUp(
     userInput: Boolean,
     deltaY: Float,
-): Boolean = userInput && deltaY > 0f
+): Boolean = userInput && deltaY < 0f
+
+/**
+ * 列表到底了没有。只有历史加载出来才算数。
+ *
+ * 加载期间空态占位会占满视口，canScrollForward 一直是 false，
+ * 那会把「用户正在看旧消息」的跟随标记抹掉。
+ */
+internal fun atBottom(
+    loaded: Boolean,
+    canScrollForward: Boolean,
+): Boolean = loaded && !canScrollForward

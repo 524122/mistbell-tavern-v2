@@ -42,6 +42,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,7 +113,8 @@ fun ChatScreen(
             // 消息区可以被压矮，但输入栏永远留在屏幕里。
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
                 // 高度预算：消息区先留够，剩下的才分给玩法条和面板。
-                val budget = chatBudget(maxHeight)
+                // 玩法关着的时候玩法条不占高度，面板不该替它挨饿。
+                val budget = chatBudget(maxHeight, state.playEnabled, state.error != null)
                 Column(modifier = Modifier.fillMaxSize()) {
                     PlayBar(state, viewModel, maxHeight = budget.hud)
                     MessageList(
@@ -189,21 +191,30 @@ private fun MessageList(
     val followBottom =
         remember(listState) {
             object : NestedScrollConnection {
-                override fun onPreScroll(
+                override fun onPostScroll(
+                    consumed: Offset,
                     available: Offset,
                     source: NestedScrollSource,
                 ): Offset {
-                    // 只有用户自己往上翻才停止跟随：程序补滚不是用户上翻。
-                    if (userScrolledUp(source == NestedScrollSource.UserInput, available.y)) {
+                    // 用户自己往回翻才停止跟随：程序补滚不是用户上翻。
+                    // 看的是真的滚动了多少：拖不动的时候不取消跟随。
+                    if (userScrolledUp(source == NestedScrollSource.UserInput, consumed.y)) {
                         stickToBottom = false
                     }
                     return Offset.Zero
                 }
             }
         }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.canScrollForward }
-            .collect { canScrollForward -> if (!canScrollForward) stickToBottom = true }
+    LaunchedEffect(listState, state.messages.size) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val loaded = state.messages.isNotEmpty() && info.totalItemsCount >= state.messages.size
+            loaded to listState.canScrollForward
+        }.collect { (loaded, canScrollForward) ->
+            // 回到底部就恢复跟随。历史没加载出来时不算：
+            // 空态占位会占满视口，那会把恢复出来的标记抹掉。
+            if (atBottom(loaded, canScrollForward)) stickToBottom = true
+        }
     }
     LaunchedEffect(listState) {
         snapshotFlow { listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset }
@@ -277,6 +288,9 @@ private fun ErrorBanner(message: String) {
         color = MaterialTheme.colorScheme.error,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         style = MaterialTheme.typography.bodySmall,
+        // 最多两行：预算里按两行留的高度，超出的省略。
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -286,10 +300,18 @@ private fun MemoryPanel(
     onLock: (Long) -> Unit,
     maxHeight: Dp,
 ) {
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Card(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                // 限高算在整张卡片上：卡片自己的内边距也算占高，
+                // 限在里面的那一列上，卡片会比预算高一截。
+                .heightIn(max = maxHeight),
+    ) {
         Column(
-            // 面板自己限高并可滚动：事实多了不能把消息列表挤没。
-            modifier = Modifier.padding(12.dp).heightIn(max = maxHeight).verticalScroll(rememberScrollState()),
+            // 面板自己可滚动：事实多了不能把消息列表挤没。
+            modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (memories.isEmpty()) {
@@ -321,10 +343,17 @@ private fun TracePanel(
     trace: InjectionTrace?,
     maxHeight: Dp,
 ) {
-    Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+    Card(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                // 限高算在整张卡片上：卡片自己的内边距也算占高。
+                .heightIn(max = maxHeight),
+    ) {
         Column(
-            // 溯源分段多了同理：限高可滚动，别把输入栏挤出屏幕。
-            modifier = Modifier.padding(12.dp).heightIn(max = maxHeight).verticalScroll(rememberScrollState()),
+            // 溯源分段多了同理：可滚动，别把输入栏挤出屏幕。
+            modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (trace == null) {
