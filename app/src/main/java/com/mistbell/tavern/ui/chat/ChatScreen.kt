@@ -1,6 +1,7 @@
 package com.mistbell.tavern.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -112,9 +113,8 @@ fun ChatScreen(
             // 输入栏放在可挤压区外面：键盘、玩法条和面板同时在场时，
             // 消息区可以被压矮，但输入栏永远留在屏幕里。
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                // 高度预算：消息区先留够，剩下的才分给玩法条和面板。
-                // 玩法关着的时候玩法条不占高度，面板不该替它挨饿。
-                val budget = chatBudget(maxHeight, state.playEnabled, state.error != null)
+                // 高度预算：消息区先留够，剩下的才分给玩法条和面板；玩法关着时它不占高度。
+                val budget = chatBudget(maxHeight, state.playEnabled, showMemory || showTrace, state.error != null)
                 Column(modifier = Modifier.fillMaxSize()) {
                     PlayBar(state, viewModel, maxHeight = budget.hud)
                     MessageList(
@@ -283,15 +283,18 @@ private fun MessageBubble(
 
 @Composable
 private fun ErrorBanner(message: String) {
-    Text(
-        text = message,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        style = MaterialTheme.typography.bodySmall,
-        // 最多两行：预算里按两行留的高度，超出的省略。
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-    )
+    // 高度要卡住：预算里给横幅留的是固定高度，
+    // 字体放大后两行更高的话，超出的部分会从消息区扣走。
+    Box(modifier = Modifier.fillMaxWidth().heightIn(max = BANNER_MAX)) {
+        Text(
+            text = message,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable

@@ -24,19 +24,20 @@ class ChatScrollTest {
         assertEquals(-20, tailOverflow(tailEnd = 980, afterContentPadding = 0, viewportEndOffset = 1000))
     }
 
+    /** 回调里拿到的是手指的移动方向：正数是手指下移，露出了更早的消息。 */
     @Test
     fun onlyUserInputCountsAsScrollingUp() {
-        assertTrue(userScrolledUp(userInput = true, deltaY = -12f))
+        assertTrue(userScrolledUp(userInput = true, deltaY = 12f))
     }
 
     @Test
     fun aProgrammaticScrollDoesNotStopFollowing() {
-        assertFalse(userScrolledUp(userInput = false, deltaY = -12f))
+        assertFalse(userScrolledUp(userInput = false, deltaY = 12f))
     }
 
     @Test
-    fun scrollingDownIsNotScrollingUp() {
-        assertFalse(userScrolledUp(userInput = true, deltaY = 12f))
+    fun scrollingTowardsNewerMessagesIsNotScrollingUp() {
+        assertFalse(userScrolledUp(userInput = true, deltaY = -12f))
     }
 
     /** 拖不动的时候不取消跟随：一条短消息就能把标记关掉的话，后面新消息不再贴底。 */

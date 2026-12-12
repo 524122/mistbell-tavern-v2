@@ -33,14 +33,15 @@ internal fun tailOverflow(
  * 用户往回翻才停止跟随。
  *
  * 只有用户自己拖动或甩动才算：程序补滚走的是 SideEffect。
- * 符号约定跟着 Compose 走：正数是往前（新的消息），负数是往回（早的消息）。
+ * 符号约定跟着 Compose 的手势走：LazyColumn 的 reverseDirection 是 true，
+ * 回调里拿到的是手指的移动方向——正数是手指下移，也就是露出更早的消息。
  * 还要真的滚动了才作数：拖不动的时候不取消跟随，
  * 不然一条短消息就能把跟随标记关掉，后面新消息不再贴底。
  */
 internal fun userScrolledUp(
     userInput: Boolean,
     deltaY: Float,
-): Boolean = userInput && deltaY < 0f
+): Boolean = userInput && deltaY > 0f
 
 /**
  * 列表到底了没有。只有历史加载出来才算数。
