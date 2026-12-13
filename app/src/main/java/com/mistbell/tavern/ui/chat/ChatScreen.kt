@@ -1,6 +1,8 @@
 package com.mistbell.tavern.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,12 +31,20 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -82,8 +92,15 @@ fun ChatScreen(
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
                 actions = {
                     PlayToggle(state) { enabled -> viewModel.play(PlayAction.SetEnabled(enabled)) }
-                    TextButton(onClick = { showMemory = !showMemory }) { Text("记得 " + state.memories.size) }
-                    TextButton(onClick = { showTrace = !showTrace }) { Text("注入溯源") }
+                    // 两个面板互斥：都开着的话高度先被面板吃光，消息区就没了。
+                    TextButton(onClick = {
+                        showMemory = !showMemory
+                        showTrace = false
+                    }) { Text("记得 " + state.memories.size) }
+                    TextButton(onClick = {
+                        showTrace = !showTrace
+                        showMemory = false
+                    }) { Text("注入溯源") }
                 },
             )
         },
@@ -93,18 +110,26 @@ fun ChatScreen(
             // 先把 Scaffold 给的内边距消费掉，再只补剩下的键盘高度，免得导航栏被算两遍。
             modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
         ) {
-            PlayBar(state, viewModel)
-            MessageList(
-                state = state,
-                onChoose = { label ->
-                    viewModel.onInputChange(label)
-                    viewModel.send()
-                },
-                modifier = Modifier.weight(1f),
-            )
-            state.error?.let { ErrorBanner(it) }
-            if (showMemory) MemoryPanel(memories = state.memories, onLock = viewModel::lock)
-            if (showTrace) TracePanel(state.trace)
+            // 输入栏放在可挤压区外面：键盘、玩法条和面板同时在场时，
+            // 消息区可以被压矮，但输入栏永远留在屏幕里。
+            BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                // 高度预算：消息区先留够，剩下的才分给玩法条和面板；玩法关着时它不占高度。
+                val budget = chatBudget(maxHeight, state.playEnabled, showMemory || showTrace, state.error != null)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    PlayBar(state, viewModel, maxHeight = budget.hud)
+                    MessageList(
+                        state = state,
+                        onChoose = { label ->
+                            viewModel.onInputChange(label)
+                            viewModel.send()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    state.error?.let { ErrorBanner(it) }
+                    if (showMemory) MemoryPanel(state.memories, viewModel::lock, budget.panel)
+                    if (showTrace) TracePanel(state.trace, budget.panel)
+                }
+            }
             InputBar(state = state, viewModel = viewModel)
         }
     }
@@ -132,6 +157,7 @@ private fun PlayToggle(
 private fun PlayBar(
     state: ChatUiState,
     viewModel: ChatViewModel,
+    maxHeight: Dp,
 ) {
     if (!state.playEnabled) return
     PlayHud(
@@ -143,6 +169,7 @@ private fun PlayBar(
                 checkPending = state.checkPending,
                 enabled = !state.sending && !state.settling,
             ),
+        maxHeight = maxHeight,
         onWrite = { path, value -> viewModel.play(PlayAction.Write(path, value)) },
         onProbe = { viewModel.play(PlayAction.Probe) },
     )
@@ -155,21 +182,50 @@ private fun MessageList(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
-    // 用户手动往上翻之后不再把他拽回底部；贴底时才跟着新消息和流式文本走。
-    val stickToBottom = remember { mutableStateOf(true) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }
-            .collect { (scrolling, canScrollForward) ->
-                if (scrolling && canScrollForward) stickToBottom.value = false
-                if (!canScrollForward) stickToBottom.value = true
+    // 跟着列表状态一起存：列表位置能恢复、这个标记恢复不了。
+    // 重建之后位置停在旧处、标记却回到贴底，下一条消息就把用户拽回底部。
+    var stickToBottom by rememberSaveable { mutableStateOf(true) }
+    // 视口变矮（键盘弹出、面板展开）时也要补滚：只盯着条数和流式文本，
+    // 矮下来的那一截没人管，最后一条就停在屏幕中间。
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    val followBottom =
+        remember(listState) {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    // 用户自己往回翻才停止跟随：程序补滚不是用户上翻。
+                    // 看的是真的滚动了多少：拖不动的时候不取消跟随。
+                    if (userScrolledUp(source == NestedScrollSource.UserInput, consumed.y)) {
+                        stickToBottom = false
+                    }
+                    return Offset.Zero
+                }
             }
+        }
+    LaunchedEffect(listState, state.messages.size) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val loaded = state.messages.isNotEmpty() && info.totalItemsCount >= state.messages.size
+            loaded to listState.canScrollForward
+        }.collect { (loaded, canScrollForward) ->
+            // 回到底部就恢复跟随。历史没加载出来时不算：
+            // 空态占位会占满视口，那会把恢复出来的标记抹掉。
+            if (atBottom(loaded, canScrollForward)) stickToBottom = true
+        }
     }
-    LaunchedEffect(state.messages.size, state.streamingText) {
-        if (stickToBottom.value) listState.scrollToBottom()
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset }
+            .collect { height -> viewportHeight = height }
+    }
+    LaunchedEffect(state.messages.size, state.streamingText, viewportHeight) {
+        if (stickToBottom) listState.scrollToBottom()
     }
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().nestedScroll(followBottom),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(16.dp),
     ) {
@@ -227,23 +283,37 @@ private fun MessageBubble(
 
 @Composable
 private fun ErrorBanner(message: String) {
-    Text(
-        text = message,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        style = MaterialTheme.typography.bodySmall,
-    )
+    // 高度要卡住：预算里给横幅留的是固定高度，
+    // 字体放大后两行更高的话，超出的部分会从消息区扣走。
+    Box(modifier = Modifier.fillMaxWidth().heightIn(max = BANNER_MAX)) {
+        Text(
+            text = message,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
 private fun MemoryPanel(
     memories: List<MemoryFact>,
     onLock: (Long) -> Unit,
+    maxHeight: Dp,
 ) {
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Card(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                // 限高要在外层：限高之内再套 padding，卡片加上 padding 会比预算高一截。
+                .heightIn(max = maxHeight)
+                .padding(horizontal = 16.dp),
+    ) {
         Column(
-            // 面板自己限高并可滚动：事实多了不能把消息列表挤没。
-            modifier = Modifier.padding(12.dp).heightIn(max = PANEL_MAX.dp).verticalScroll(rememberScrollState()),
+            // 面板自己可滚动：事实多了不能把消息列表挤没。
+            modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (memories.isEmpty()) {
@@ -271,11 +341,21 @@ private fun MemoryPanel(
 }
 
 @Composable
-private fun TracePanel(trace: InjectionTrace?) {
-    Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+private fun TracePanel(
+    trace: InjectionTrace?,
+    maxHeight: Dp,
+) {
+    Card(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                // 限高要在外层：限高之内再套 padding，卡片加上 padding 会比预算高一截。
+                .heightIn(max = maxHeight)
+                .padding(16.dp),
+    ) {
         Column(
-            // 溯源分段多了同理：限高可滚动，别把输入栏挤出屏幕。
-            modifier = Modifier.padding(12.dp).heightIn(max = PANEL_MAX.dp).verticalScroll(rememberScrollState()),
+            // 溯源分段多了同理：可滚动，别把输入栏挤出屏幕。
+            modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (trace == null) {
@@ -317,8 +397,6 @@ private fun InputBar(
         }
     }
 }
-
-private const val PANEL_MAX = 240
 
 private fun roleLabel(role: String): String =
     when (role) {

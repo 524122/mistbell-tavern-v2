@@ -23,6 +23,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,6 +76,9 @@ fun ProviderSettingsScreen(
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<ProviderEntity?>(null) }
     var form by remember { mutableStateOf(ProviderFormState()) }
+    // 表单序号：换编辑对象、存完回到新建，序号都变一次，表单里的明文状态跟着重来。
+    // 只看编辑对象的编号不够：新建时它一直是 0，连续新建两个就会带着明文。
+    var formSerial by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(editing) {
         editing?.let { form = ProviderFormState(name = it.name, baseUrl = it.baseUrl, model = it.model) }
@@ -91,11 +95,16 @@ fun ProviderSettingsScreen(
         ProviderSettingsContent(
             providers = providers,
             form = form,
+            // 表单换了就要重来一次：明文状态不能从一个提供商带到另一个。
+            resetKey = formSerial.toLong(),
             padding = padding,
             actions =
                 ProviderActions(
                     onFormChange = { form = it },
-                    onEdit = { editing = it },
+                    onEdit = {
+                        editing = it
+                        formSerial += 1
+                    },
                     onDelete = viewModel::delete,
                     onSave = {
                         viewModel.save(
@@ -112,6 +121,8 @@ fun ProviderSettingsScreen(
                         )
                         editing = null
                         form = ProviderFormState()
+                        // 存完回到新建：下一个表单要重新遮罩。
+                        formSerial += 1
                     },
                 ),
         )
@@ -122,6 +133,7 @@ fun ProviderSettingsScreen(
 private fun ProviderSettingsContent(
     providers: List<ProviderEntity>,
     form: ProviderFormState,
+    resetKey: Long,
     padding: PaddingValues,
     actions: ProviderActions,
 ) {
@@ -141,7 +153,7 @@ private fun ProviderSettingsContent(
                 onDelete = { actions.onDelete(provider.id) },
             )
         }
-        ProviderForm(form = form, onChange = actions.onFormChange)
+        ProviderForm(form = form, resetKey = resetKey, onChange = actions.onFormChange)
         Button(onClick = actions.onSave) { Text("保存提供商") }
     }
 }
@@ -170,6 +182,7 @@ private fun ProviderRow(
 @Composable
 private fun ProviderForm(
     form: ProviderFormState,
+    resetKey: Long,
     onChange: (ProviderFormState) -> Unit,
 ) {
     OutlinedTextField(
@@ -195,7 +208,9 @@ private fun ProviderForm(
     )
     // 默认遮罩：Keystore 只保护存下来的密文，保护不了正在屏幕上显示的明文。
     // 录屏、投屏或旁人看一眼就泄露了，要看再点「显示」。
-    var showKey by remember { mutableStateOf(false) }
+    // 换了一个提供商、或者存完回到新建，明文状态都跟着重来：
+    // 不然上一个提供商的明文会留在新表单里。
+    var showKey by remember(resetKey) { mutableStateOf(false) }
     OutlinedTextField(
         value = form.apiKey,
         onValueChange = { value -> onChange(form.copy(apiKey = value)) },

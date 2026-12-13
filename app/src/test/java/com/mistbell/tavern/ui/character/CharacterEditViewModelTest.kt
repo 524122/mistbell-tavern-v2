@@ -125,6 +125,47 @@ class CharacterEditViewModelTest {
             assertEquals("林岚", repository.findByName("林岚")?.name)
         }
 
+    /** 改描述不该把「先起个名字」的提示抹掉。 */
+    @Test
+    fun editingTheDescriptionKeepsTheNameError() =
+        runTest {
+            val repository = CharacterRepository(FakeCharacterDao())
+            val viewModel = CharacterEditViewModel(repository)
+            viewModel.save { }
+            assertNotNull(viewModel.nameError.value)
+
+            viewModel.update { it.copy(description = "夜谈") }
+            assertNotNull(viewModel.nameError.value)
+
+            viewModel.update { it.copy(name = "林岚") }
+            assertNull(viewModel.nameError.value)
+        }
+
+    /** 旧数据的卡里没有名字：按实体名填回去，只改一句描述也存得进去。 */
+    @Test
+    fun aLegacyCardWithoutANameFallsBackToTheEntityName() =
+        runTest {
+            val repository = CharacterRepository(FakeCharacterDao())
+            val id =
+                repository.save(
+                    CharacterEntity(
+                        name = "未命名角色",
+                        cardJson = CardJson.canonical(CharacterCard()),
+                        createdAt = 0,
+                        updatedAt = 0,
+                    ),
+                )
+            val viewModel = CharacterEditViewModel(repository)
+            viewModel.load(id)
+            assertEquals("未命名角色", viewModel.card.value.name)
+
+            viewModel.update { it.copy(description = "夜谈") }
+            var saved = false
+            viewModel.save { saved = true }
+            assertTrue(saved)
+            assertNull(viewModel.nameError.value)
+        }
+
     private class FakeCharacterDao : CharacterDao {
         private val rows = mutableListOf<CharacterEntity>()
         private var nextId = 1L
