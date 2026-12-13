@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -23,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -226,6 +228,8 @@ private fun CharacterRowMenu(
     actions: CharacterActions,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    // 旋转后确认框还在。没点删除之前，对话和立绘都不能动。
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     // 先收起菜单再执行动作：删除会让这一行离开列表，菜单不该留在半空。
     val pick = { action: () -> Unit ->
         menuExpanded = false
@@ -236,7 +240,41 @@ private fun CharacterRowMenu(
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
             DropdownMenuItem(text = { Text("编辑角色") }, onClick = { pick { actions.onEdit(character.id) } })
             DropdownMenuItem(text = { Text("导出角色卡") }, onClick = { pick { actions.onExport(character) } })
-            DropdownMenuItem(text = { Text("删除角色") }, onClick = { pick { actions.onDelete(character.id) } })
+            DropdownMenuItem(text = { Text("删除角色") }, onClick = { pick { confirmDelete = true } })
         }
     }
+    if (confirmDelete) {
+        DeleteCharacterDialog(
+            name = character.name,
+            onConfirm = {
+                confirmDelete = false
+                actions.onDelete(character.id)
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+/**
+ * 点「删除角色」只打开这一层。取消、返回和点外面都不删。
+ */
+@Composable
+private fun DeleteCharacterDialog(
+    name: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(CharacterDeleteCopy.title(name)) },
+        text = { Text(CharacterDeleteCopy.BODY) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(CharacterDeleteCopy.CONFIRM, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(CharacterDeleteCopy.DISMISS) }
+        },
+    )
 }
