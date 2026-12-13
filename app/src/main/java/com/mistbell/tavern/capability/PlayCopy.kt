@@ -49,7 +49,7 @@ object PlayCopy {
             "。结果留到下一次回复再讲。"
 
     private const val SUMMARY_COUNT = 2
-    private const val NEXT = "下一次回复会讲这次结果。"
+    private const val NEXT = "还没讲，下一次回复会补上这次结果。"
     private const val EARLIER = "这是更早的判定，不会再写进后面的回复。"
     private const val NONE = "（无）"
 

@@ -35,11 +35,20 @@ object StateContributor {
                 Contribution(
                     Slot.CHECK,
                     0,
-                    Piece("判定", SOURCE, CHECK_KIND, SkillCheck.prose(stored), PromptRoles.SYSTEM),
+                    Piece("判定", SOURCE, CHECK_KIND, checkText(stored), PromptRoles.SYSTEM),
                 )
             }
         return listOfNotNull(visible, check) + hidden(play.cells)
     }
+
+    /**
+     * 结果句由宿主独占：模型只把占位符放在想讲结果的位置，宿主换成规则生成的那一句。
+     * 模型漏写时宿主补在正文末尾，所以这里只要告诉它占位符怎么写。
+     */
+    private fun checkText(stored: StoredCheck): String =
+        SkillCheck.prose(stored) +
+            "把这次结果讲进回复：在合适的位置原样写上 " + SkillCheck.token(stored) +
+            "，宿主会把它换成上面这句结果。不要自己改写掷骰、调整和难度，也不要复述数值。"
 
     private fun visibleText(cells: List<StateCell>): String {
         val byPath = cells.associateBy { it.path }

@@ -50,6 +50,26 @@ object StoryOptions {
         )
     }
 
+    /**
+     * 在正文末尾补一段宿主生成的话。
+     *
+     * 解析成功的选项块要留在最后面：补在它后面会被当成选项块的一部分，这一块就废了。
+     */
+    fun appendToProse(
+        text: String,
+        addition: String,
+    ): String {
+        val openAt = text.lastIndexOf(OPEN)
+        val blocked = openAt >= 0 && choicesOf(text.substring(openAt + OPEN.length)) != null
+        if (!blocked) return join(text.trimEnd(), addition)
+        return join(text.substring(0, openAt).trimEnd(), addition) + "\n" + text.substring(openAt)
+    }
+
+    private fun join(
+        head: String,
+        addition: String,
+    ): String = if (head.isEmpty()) addition else head + "\n\n" + addition
+
     fun ledger(parsed: ParsedOptions): Ledger {
         val text = parsed.choices.joinToString("\n")
         val decision = if (parsed.parsed) Ledgers.INCLUDED else Ledgers.DROPPED
