@@ -35,7 +35,7 @@ class PlayCopyTest {
     }
 
     @Test
-    fun toggleNamesTheClickAndTheSheetSaysItIsATrial() {
+    fun toggleNamesTheClickAndTheIntroStaysInTheScene() {
         val off = PlayCopy.toggle(sending = false, settling = false, playEnabled = false)
         val on = PlayCopy.toggle(sending = false, settling = false, playEnabled = true)
         val waiting = PlayCopy.toggle(sending = true, settling = false, playEnabled = true)
@@ -49,8 +49,7 @@ class PlayCopyTest {
         assertFalse(waiting.enabled)
         assertEquals("开启玩法", settling.label)
         assertFalse(settling.enabled)
-        assertTrue(PlayCopy.INTRO.startsWith("测试玩法"))
-        assertTrue(PlayCopy.INTRO.contains("探路不跟角色卡或当前剧情挂钩"))
+        assertEquals("体力、钱和姿态会跟着后面的回复走。探路的成败，留到下一次再讲。", PlayCopy.INTRO)
     }
 
     @Test

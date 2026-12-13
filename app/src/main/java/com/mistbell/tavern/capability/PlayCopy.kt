@@ -12,7 +12,7 @@ object PlayCopy {
     const val OPEN_PLAY = "开启玩法"
     const val CLOSE_PLAY = "关闭玩法"
     const val TOGGLE_LATER = "回复结束后再切换"
-    const val INTRO = "测试玩法。这些数值只有开着才会进入后面的回复。探路不跟角色卡或当前剧情挂钩。"
+    const val INTRO = "体力、钱和姿态会跟着后面的回复走。探路的成败，留到下一次再讲。"
     const val SETTLED = "判定已结算。"
 
     /**
