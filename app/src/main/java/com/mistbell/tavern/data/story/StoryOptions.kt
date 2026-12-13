@@ -62,8 +62,12 @@ object StoryOptions {
         return if (openAt < 0) text else text.substring(0, openAt).trimEnd()
     }
 
-    /** 最后一个自己占一行的标记；正文里顺带提到的标记不算选项块。 */
-    private fun markerAt(text: String): Int {
+    /**
+     * 最后一个自己占一行的标记；正文里顺带提到的标记不算选项块。
+     *
+     * 界面上要把没解析出来的标记换成说明时用：只有自己占一行的才是选项块的开头。
+     */
+    fun markerAt(text: String): Int {
         var at = text.lastIndexOf(OPEN)
         while (at >= 0) {
             if (ownsTheLine(text, at)) return at
