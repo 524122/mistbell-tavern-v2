@@ -29,16 +29,22 @@ internal object TurnRecovery {
         }
     }
 
-    /** 回读这一轮的消息，给溯源用。回读失败也不能让异常穿出去。 */
+    /**
+     * 回读这一轮的消息，给溯源用。回读失败也不能让异常穿出去。
+     *
+     * 取消不能收成失败，但也不能原样抛一条普通取消：界面会把它当成用户消息还没落库。
+     * [userSaved] 由调用方按这次回读前的写入结果传进来。
+     */
     @Suppress("TooGenericExceptionCaught")
     suspend fun readBack(
         host: TurnHost,
         conversationId: Long,
+        userSaved: Boolean,
     ): Result<List<MessageEntity>> {
         return try {
             Result.success(host.chat.listMessages(conversationId))
         } catch (error: CancellationException) {
-            throw error
+            throw error as? SendStopped ?: SendStopped(userSaved = userSaved, cause = error)
         } catch (error: Exception) {
             Result.failure(error)
         }

@@ -124,7 +124,8 @@ class ChatViewModel(
                             _state.update { it.copy(streamingText = StoryOptions.parse(partial).prose) }
                         }
                     } catch (error: CancellationException) {
-                        // 准备阶段点了停止：用户消息还没落库，把刚清掉的草稿还回去。
+                        // 没标成已落库的取消，按准备阶段处理，把刚清掉的草稿还回去。
+                        // 溯源回读发生在落库之后，那次取消必须自己带上已落库，不然发出去的话会被填回来。
                         // 已经落库，或等待期间又写了新的，就保持现在的输入框。
                         val userSaved = (error as? SendStopped)?.userSaved == true
                         val restore = !userSaved && !inputTouchedWhileSending

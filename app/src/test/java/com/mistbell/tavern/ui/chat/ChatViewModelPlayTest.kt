@@ -38,6 +38,7 @@ import com.mistbell.tavern.data.secure.SecretStore
 import com.mistbell.tavern.host.PlayAction
 import com.mistbell.tavern.host.TurnHost
 import com.mistbell.tavern.host.TurnRunner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,6 +51,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -178,6 +181,40 @@ class ChatViewModelPlayTest {
             assertEquals("", viewModel.state.value.input)
         }
 
+    /**
+     * 溯源回读抛出取消：用户消息已经落库，输入框不能把这句填回来。
+     * 打开会话读一次，装配再读一次，第三次才是回读。
+     */
+    @Test
+    fun stopDuringTraceReadBackLeavesTheDraftCleared() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            try {
+                server.enqueue(traceReply("好。"))
+                val messages = MessageDaoStub(cancelOnRead = TRACE_READ)
+                val viewModel =
+                    viewModel(
+                        GatePlayStore(),
+                        messages = messages,
+                        baseUrl = server.url("/v1").toString(),
+                    )
+                viewModel.load(CHARACTER)
+                viewModel.onInputChange("在吗")
+                viewModel.send()
+                val deadline = System.currentTimeMillis() + WAIT_MILLIS
+                while (viewModel.state.value.sending && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(PAUSE_MILLIS)
+                }
+
+                assertFalse(viewModel.state.value.sending)
+                assertEquals("", viewModel.state.value.input)
+                assertTrue(messages.stored().any { it.content == "在吗" })
+            } finally {
+                server.shutdown()
+            }
+        }
+
     /** 发送还在等的时候又改了草稿：失败回填不能把用户新写的内容盖掉。 */
     @Test
     fun aDraftTypedWhileSendingSurvivesTheFailure() =
@@ -209,13 +246,23 @@ class ChatViewModelPlayTest {
             assertNotNull(viewModel.state.value.error)
         }
 
+    private fun traceReply(content: String): MockResponse {
+        val event = """{"choices":[{"delta":{"content":"$content"}}]}"""
+        return MockResponse()
+            .setHeader("Content-Type", "text/event-stream")
+            .setBody("data: $event\n\ndata: [DONE]\n\n")
+    }
+
     /**
      * providerGate 卡在选提供商这一步：这轮还在等的时候，界面上的草稿可以被改。
+     * baseUrl 给一轮能正常结束的本地假服务，用来停在随后的溯源回读上。
      */
     private fun viewModel(
         play: PlayStore,
         providerGate: CompletableDeferred<Unit>? = null,
         hangSend: CompletableDeferred<Unit>? = null,
+        messages: MessageDaoStub = MessageDaoStub(),
+        baseUrl: String? = null,
     ): ChatViewModel {
         val conversation =
             ConversationEntity(
@@ -225,12 +272,13 @@ class ChatViewModelPlayTest {
                 createdAt = NOW,
                 updatedAt = NOW,
             )
+        val endpoint = baseUrl ?: hangSend?.let { "http://127.0.0.1:9/v1" }
         val provider =
-            hangSend?.let {
+            endpoint?.let { url ->
                 ProviderEntity(
                     id = PROVIDER,
                     name = "本地",
-                    baseUrl = "http://127.0.0.1:9/v1",
+                    baseUrl = url,
                     model = "test-model",
                     createdAt = NOW,
                 )
@@ -247,7 +295,7 @@ class ChatViewModelPlayTest {
         val secrets = SecretStub(provider?.let { API_KEY })
         val host =
             TurnHost(
-                chat = ChatRepository(ConversationDaoStub(conversation), MessageDaoStub()),
+                chat = ChatRepository(ConversationDaoStub(conversation), messages),
                 providers = ProviderRepository(ProviderDaoStub(providerGate, provider), secrets),
                 books = WorldBookRepository(WorldBookDaoStub()),
                 settings = SettingsRepository(SettingsDaoStub()),
@@ -385,13 +433,22 @@ class ChatViewModelPlayTest {
         override suspend fun deleteById(id: Long) = Unit
     }
 
-    private class MessageDaoStub : MessageDao {
+    private class MessageDaoStub(
+        private val cancelOnRead: Int = 0,
+    ) : MessageDao {
         private var nextId = 1L
+        private var reads = 0
         private val rows = mutableListOf<MessageEntity>()
+
+        fun stored(): List<MessageEntity> = rows.toList()
 
         override fun observeByConversation(conversationId: Long): Flow<List<MessageEntity>> = flowOf(emptyList())
 
-        override suspend fun listByConversation(conversationId: Long): List<MessageEntity> = rows.toList()
+        override suspend fun listByConversation(conversationId: Long): List<MessageEntity> {
+            reads += 1
+            if (cancelOnRead == reads) throw CancellationException("回读被取消")
+            return rows.toList()
+        }
 
         override suspend fun insert(entity: MessageEntity): Long {
             val id = if (entity.id == 0L) nextId++ else entity.id
@@ -505,5 +562,10 @@ class ChatViewModelPlayTest {
         const val API_KEY = "sk-test"
         const val CHECK_ID = 1L
         const val NAME = "店员"
+
+        /** 打开会话读一次，装配再读一次，第三次才是发完之后的溯源回读。 */
+        const val TRACE_READ = 3
+        const val WAIT_MILLIS = 5_000L
+        const val PAUSE_MILLIS = 20L
     }
 }

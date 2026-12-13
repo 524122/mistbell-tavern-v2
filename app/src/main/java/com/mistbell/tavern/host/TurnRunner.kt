@@ -127,8 +127,9 @@ class TurnRunner(
                 SendOutcome(error = reason + lost, userSaved = current.userId != 0L)
             }
             else -> {
-                // 溯源要回读这一轮的消息；读不出来也不能把已经发出去的一轮变成崩溃。
-                val messages = TurnRecovery.readBack(host, request.conversationId)
+                // 能走到回读，用户那句话已经写进库。回读时再取消也要带上已落库：
+                // 界面把不带这个标记的取消当成草稿还没发出去，会把已经送出的话填回输入框。
+                val messages = TurnRecovery.readBack(host, request.conversationId, current.userId != 0L)
                 if (messages.isFailure) {
                     val cause = TurnRecovery.reason(messages.exceptionOrNull(), UNKNOWN)
                     SendOutcome(error = TRACE_FAILED + "原因：" + cause, userSaved = true)
