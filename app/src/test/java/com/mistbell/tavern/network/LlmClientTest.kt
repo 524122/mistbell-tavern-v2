@@ -1,6 +1,7 @@
 package com.mistbell.tavern.network
 
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -68,6 +69,29 @@ class LlmClientTest {
             assertEquals("一次性回复", chunks.filterNot { it.done }.joinToString("") { it.content })
         }
 
+    /**
+     * 分片比消费者快，而且数量超过通道缓冲。
+     *
+     * trySend 在缓冲满时会把这段丢掉。慢消费者必须仍然拿到每一个字。
+     */
+    @Test
+    fun aSlowConsumerReceivesEveryFragment() {
+        val pieces = List(FRAGMENT_COUNT) { index -> "p$index" }
+        server.enqueue(sseResponse(*pieces.toTypedArray()))
+        val received = mutableListOf<String>()
+
+        runBlocking {
+            client().stream(request()).collect { chunk ->
+                if (!chunk.done) {
+                    Thread.sleep(PAUSE_MILLIS)
+                    received += chunk.content
+                }
+            }
+        }
+
+        assertEquals(pieces, received)
+    }
+
     @Test
     fun reportsFailureOnErrorStatus() =
         runTest {
@@ -102,4 +126,9 @@ class LlmClientTest {
     private fun client() = LlmClient(OkHttpClient(), server.url("/v1").toString(), "test-model", "sk-test")
 
     private fun request() = LlmRequest(listOf(LlmMessage("user", "你好")))
+
+    private companion object {
+        const val FRAGMENT_COUNT = 96
+        const val PAUSE_MILLIS = 2L
+    }
 }

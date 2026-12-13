@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 class ChatRepository(
     private val conversationDao: ConversationDao,
     private val messageDao: MessageDao,
+    private val transactions: TransactionRunner = ImmediateTransactions,
 ) {
     fun observeConversations(characterId: Long): Flow<List<ConversationEntity>> {
         return conversationDao.observeByCharacter(characterId)
@@ -59,28 +60,34 @@ class ChatRepository(
         return conversationDao.upsert(entity)
     }
 
+    /**
+     * 读父节点、插入、改叶节点放在同一个事务里。
+     *
+     * 插入成功但叶节点没写上时，列表能看到这条消息，下一轮提示词却会沿旧叶子把它跳过。
+     */
     suspend fun appendMessage(
         conversationId: Long,
         role: MessageRole,
         content: String,
         traceJson: String? = null,
         createdAt: Long = System.currentTimeMillis(),
-    ): Long {
-        val parentId = conversationDao.getById(conversationId)?.activeLeafMessageId
-        val id =
-            messageDao.insert(
-                MessageEntity(
-                    conversationId = conversationId,
-                    role = role.storageValue,
-                    content = content,
-                    traceJson = traceJson,
-                    createdAt = createdAt,
-                    parentId = parentId,
-                ),
-            )
-        conversationDao.setLeaf(conversationId, id, createdAt)
-        return id
-    }
+    ): Long =
+        transactions {
+            val parentId = conversationDao.getById(conversationId)?.activeLeafMessageId
+            val id =
+                messageDao.insert(
+                    MessageEntity(
+                        conversationId = conversationId,
+                        role = role.storageValue,
+                        content = content,
+                        traceJson = traceJson,
+                        createdAt = createdAt,
+                        parentId = parentId,
+                    ),
+                )
+            conversationDao.setLeaf(conversationId, id, createdAt)
+            id
+        }
 
     suspend fun updateMessage(
         id: Long,

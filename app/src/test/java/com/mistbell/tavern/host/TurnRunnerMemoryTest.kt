@@ -420,6 +420,25 @@ class TurnRunnerMemoryTest {
             }
         }
 
+    /** 地址非法且密钥已填：构建请求会抛 IllegalArgumentException，要变成一条错误，不能把应用带崩。 */
+    @Test
+    fun anAddressOkHttpRejectsBecomesAnErrorAfterTheUserMessageIsStored() =
+        runTest {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val hooks = PlayHooks()
+                hooks.baseUrlOverride = "not a url"
+                val runner = TurnRunner(host(false, hooks = hooks), scope) { CLOCK }
+                val outcome = runner.send(request(), onPartial = {})
+                assertNotNull(outcome.error)
+                assertTrue(outcome.userSaved)
+                val messages = runner.host.chat.listMessages(CONVERSATION)
+                assertTrue(messages.any { it.role == "user" && it.content == CHOSEN })
+            } finally {
+                scope.cancel()
+            }
+        }
+
     /** 异常自己没带消息时不能报成「还没有配置模型提供商」。 */
     @Test
     fun aFailureWithoutAMessageIsNotReportedAsAMissingProvider() =
@@ -527,7 +546,7 @@ class TurnRunnerMemoryTest {
             ProviderEntity(
                 id = PROVIDER,
                 name = "本地",
-                baseUrl = server.url("/v1").toString(),
+                baseUrl = hooks.baseUrlOverride ?: server.url("/v1").toString(),
                 model = "test-model",
                 createdAt = CLOCK,
             )
@@ -572,6 +591,7 @@ class TurnRunnerMemoryTest {
         val onRequest: () -> Unit = {},
     ) {
         var partialOpened: Boolean = false
+        var baseUrlOverride: String? = null
     }
 
     private fun seed(): List<MessageEntity> {
@@ -922,6 +942,13 @@ class TurnRunnerMemoryTest {
             status: String,
             updatedAt: Long,
         ) = error("$id $status $updatedAt")
+
+        override suspend fun setStatusIf(
+            id: Long,
+            status: String,
+            requiredStatus: String,
+            updatedAt: Long,
+        ): Int = error("$id $status $requiredStatus $updatedAt")
     }
 
     private companion object {

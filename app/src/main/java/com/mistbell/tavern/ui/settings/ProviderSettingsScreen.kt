@@ -56,6 +56,7 @@ private data class ProviderActions(
     val onEdit: (ProviderEntity) -> Unit,
     val onDelete: (Long) -> Unit,
     val onSave: () -> Unit,
+    val urlError: String?,
 )
 
 /**
@@ -74,6 +75,7 @@ fun ProviderSettingsScreen(
             factory = viewModelFactory { ProviderSettingsViewModel(container.providerRepository) },
         )
     val providers by viewModel.providers.collectAsStateWithLifecycle()
+    val urlError by viewModel.urlError.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<ProviderEntity?>(null) }
     var form by remember { mutableStateOf(ProviderFormState()) }
     // 表单序号：换编辑对象、存完回到新建，序号都变一次，表单里的明文状态跟着重来。
@@ -100,34 +102,43 @@ fun ProviderSettingsScreen(
             padding = padding,
             actions =
                 ProviderActions(
-                    onFormChange = { form = it },
+                    onFormChange = {
+                        form = it
+                        viewModel.clearUrlError()
+                    },
                     onEdit = {
                         editing = it
                         formSerial += 1
+                        viewModel.clearUrlError()
                     },
                     onDelete = viewModel::delete,
                     onSave = {
-                        viewModel.save(
-                            ProviderEntity(
-                                id = editing?.id ?: 0L,
-                                name = form.name.ifBlank { "默认提供商" },
-                                baseUrl = form.baseUrl,
-                                model = form.model,
-                                enabled = editing?.enabled ?: true,
-                                createdAt = editing?.createdAt ?: System.currentTimeMillis(),
-                                contextTokens = editing?.contextTokens ?: ProviderEntity.DEFAULT_CONTEXT_TOKENS,
-                            ),
-                            form.apiKey,
-                        )
-                        editing = null
-                        form = ProviderFormState()
-                        // 存完回到新建：下一个表单要重新遮罩。
-                        formSerial += 1
+                        // 地址不合法时留下表单。存成之后回到新建，明文状态也跟着重新遮罩。
+                        if (viewModel.save(providerFromForm(editing, form), form.apiKey)) {
+                            editing = null
+                            form = ProviderFormState()
+                            formSerial += 1
+                        }
                     },
+                    urlError = urlError,
                 ),
         )
     }
 }
+
+private fun providerFromForm(
+    editing: ProviderEntity?,
+    form: ProviderFormState,
+): ProviderEntity =
+    ProviderEntity(
+        id = editing?.id ?: 0L,
+        name = form.name.ifBlank { "默认提供商" },
+        baseUrl = form.baseUrl,
+        model = form.model,
+        enabled = editing?.enabled ?: true,
+        createdAt = editing?.createdAt ?: System.currentTimeMillis(),
+        contextTokens = editing?.contextTokens ?: ProviderEntity.DEFAULT_CONTEXT_TOKENS,
+    )
 
 @Composable
 private fun ProviderSettingsContent(
@@ -153,7 +164,12 @@ private fun ProviderSettingsContent(
                 onDelete = { actions.onDelete(provider.id) },
             )
         }
-        ProviderForm(form = form, resetKey = resetKey, onChange = actions.onFormChange)
+        ProviderForm(
+            form = form,
+            resetKey = resetKey,
+            urlError = actions.urlError,
+            onChange = actions.onFormChange,
+        )
         Button(onClick = actions.onSave) { Text("保存提供商") }
     }
 }
@@ -183,6 +199,7 @@ private fun ProviderRow(
 private fun ProviderForm(
     form: ProviderFormState,
     resetKey: Long,
+    urlError: String?,
     onChange: (ProviderFormState) -> Unit,
 ) {
     OutlinedTextField(
@@ -197,6 +214,8 @@ private fun ProviderForm(
         onValueChange = { value -> onChange(form.copy(baseUrl = value)) },
         label = { Text("接口地址（例如 https://example.com/v1）") },
         singleLine = true,
+        isError = urlError != null,
+        supportingText = urlError?.let { message -> { Text(message) } },
         modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(

@@ -48,6 +48,22 @@ data class SendOutcome(
 )
 
 /**
+ * 玩家点了停止。
+ *
+ * 用户消息可能还没落库。界面靠 [userSaved] 决定要不要把草稿还回去。
+ * 这仍然是取消：调用方收到的不能换成保存失败。
+ */
+class SendStopped(
+    val userSaved: Boolean,
+    cause: CancellationException,
+) : CancellationException(cause.message) {
+    init {
+        // JVM 的 CancellationException 没有带 cause 的构造器。原因挂在这里，停止仍然是取消。
+        initCause(cause)
+    }
+}
+
+/**
  * 跑一轮对话。
  *
  * 状态怎么转由 [TurnMachine] 决定，这里只执行它列出的副作用。
@@ -80,8 +96,12 @@ class TurnRunner(
         } catch (error: CancellationException) {
             // 取消时已经读到的半截回复要留下。保存自己失败也不能把取消吞掉：界面靠它收尾。
             // 恢复再失败更不能换掉取消：取消是这一轮的主因。
+            // 用户消息还没落库时，界面要把草稿还回去，所以把落库与否带在取消上。
             val current = draft
-            TurnRecovery.keepCancellation(error) {
+            val stopped =
+                error as? SendStopped
+                    ?: SendStopped(userSaved = current != null && current.userId != 0L, cause = error)
+            TurnRecovery.keepCancellation(stopped) {
                 current?.let { saveSettled(it, onExtracted) }
             }
         } catch (error: Exception) {

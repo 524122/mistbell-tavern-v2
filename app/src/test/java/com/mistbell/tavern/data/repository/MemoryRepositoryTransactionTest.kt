@@ -44,6 +44,21 @@ class MemoryRepositoryTransactionTest {
             assertEquals("茶馆", repository.listVisible(CONVERSATION).single().objectText)
         }
 
+    @Test
+    fun supersedeDoesNotRetireAFactLockedWhileTheSnapshotWasActive() =
+        runTest {
+            val dao = FakeMemoryDao()
+            val repository = MemoryRepository(dao, clock = { NOW })
+            val oldId = dao.insert(row(objectText = "书店"))
+            dao.setStatus(oldId, FactStatus.LOCKED.storage(), NOW)
+
+            repository.supersede(listOf(oldId))
+
+            val stored = dao.listByConversation(CONVERSATION).single()
+            assertEquals(FactStatus.LOCKED.storage(), stored.status)
+            assertEquals(FactStatus.LOCKED, repository.listVisible(CONVERSATION).single().status)
+        }
+
     private class FakeMemoryDao : MemoryDao {
         private val rows = mutableListOf<MemoryEntity>()
         private var nextId = 1L
@@ -74,6 +89,18 @@ class MemoryRepositoryTransactionTest {
         ) {
             val index = rows.indexOfFirst { it.id == id }
             if (index >= 0) rows[index] = rows[index].copy(status = status, updatedAt = updatedAt)
+        }
+
+        override suspend fun setStatusIf(
+            id: Long,
+            status: String,
+            requiredStatus: String,
+            updatedAt: Long,
+        ): Int {
+            val index = rows.indexOfFirst { it.id == id && it.status == requiredStatus }
+            if (index < 0) return 0
+            rows[index] = rows[index].copy(status = status, updatedAt = updatedAt)
+            return 1
         }
     }
 
