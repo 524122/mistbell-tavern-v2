@@ -45,6 +45,9 @@ object SkillCheck {
             "，" + verdict + "。" + tail
     }
 
+    /** 宿主独占结果句时给模型的占位符：模型原样写回，宿主换成 [prose]。 */
+    fun token(check: StoredCheck): String = "[[check:" + check.id + "]]"
+
     fun roll(seed: Long): Int {
         var mixed = seed xor (seed shl MIX_LEFT)
         mixed = mixed xor (mixed ushr MIX_SHIFT)

@@ -48,11 +48,19 @@ class MemoryRepository(
         dao.setStatus(id, status.storage(), clock())
     }
 
+    /**
+     * 只作废仍是 active 的行。
+     *
+     * 调用方拿着的是抽取开始时的快照。等待期间玩家可能已经锁上，
+     * 按 id 改状态会把锁拆掉。锁上的行这里改不到，新事实照常插入。
+     */
     private suspend fun supersede(
         ids: List<Long>,
         now: Long,
     ) {
-        ids.distinct().forEach { id -> dao.setStatus(id, FactStatus.SUPERSEDED.storage(), now) }
+        val superseded = FactStatus.SUPERSEDED.storage()
+        val active = FactStatus.ACTIVE.storage()
+        ids.distinct().forEach { id -> dao.setStatusIf(id, superseded, active, now) }
     }
 
     private fun toFact(entity: MemoryEntity): MemoryFact =

@@ -4,10 +4,12 @@ import com.mistbell.tavern.data.play.EmptyPlayStore
 import com.mistbell.tavern.data.play.PlayStore
 import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.ChatRepository
+import com.mistbell.tavern.data.repository.ImmediateTransactions
 import com.mistbell.tavern.data.repository.LedgerRepository
 import com.mistbell.tavern.data.repository.MemoryRepository
 import com.mistbell.tavern.data.repository.ProviderRepository
 import com.mistbell.tavern.data.repository.SettingsRepository
+import com.mistbell.tavern.data.repository.TransactionRunner
 import com.mistbell.tavern.data.repository.WorldBookRepository
 import okhttp3.OkHttpClient
 
@@ -27,4 +29,11 @@ data class TurnHost(
     val ledgers: LedgerRepository,
     val httpClient: OkHttpClient,
     val play: PlayStore = EmptyPlayStore,
+    /**
+     * 一轮里的多次写入要一起提交。
+     *
+     * 助手消息、账本和判定确认断在半路，会留下「历史里有结果句、判定却还挂着」的状态，
+     * 下一轮就讲第二遍。假 DAO 没有数据库，单测用直接执行的实现。
+     */
+    val transactions: TransactionRunner = ImmediateTransactions,
 )

@@ -54,7 +54,12 @@ class AppContainer(context: Context) {
     }
 
     val chatRepository: ChatRepository by lazy {
-        ChatRepository(database.conversationDao(), database.messageDao())
+        // 消息和叶节点要一起提交。假 DAO 的单测用仓库缺省的直接执行。
+        ChatRepository(
+            database.conversationDao(),
+            database.messageDao(),
+            RoomTransactionRunner(database),
+        )
     }
 
     val memoryRepository: MemoryRepository by lazy {
@@ -86,6 +91,7 @@ class AppContainer(context: Context) {
                 ledgers = ledgerRepository,
                 httpClient = httpClient,
                 play = playRepository,
+                transactions = RoomTransactionRunner(database),
             ),
             appScope,
         )

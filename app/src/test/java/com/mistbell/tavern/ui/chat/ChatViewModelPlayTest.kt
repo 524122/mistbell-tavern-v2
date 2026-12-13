@@ -44,6 +44,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -123,6 +124,60 @@ class ChatViewModelPlayTest {
             assertFalse(viewModel.state.value.sending)
         }
 
+    /** 提供商还没选出来就点停止：用户消息没落库，原话要回到输入框。 */
+    @Test
+    fun stopBeforeTheUserMessageIsStoredRestoresTheDraft() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val viewModel = viewModel(GatePlayStore(), gate)
+            viewModel.load(CHARACTER)
+            viewModel.onInputChange("在吗")
+            viewModel.send()
+            assertTrue(viewModel.state.value.sending)
+            assertEquals("", viewModel.state.value.input)
+
+            viewModel.stop()
+
+            assertFalse(viewModel.state.value.sending)
+            assertEquals("在吗", viewModel.state.value.input)
+        }
+
+    /** 停止之前又写了新草稿：还回去的不能是已经清掉的那句。 */
+    @Test
+    fun stopBeforeSaveKeepsADraftTypedWhileSending() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val viewModel = viewModel(GatePlayStore(), gate)
+            viewModel.load(CHARACTER)
+            viewModel.onInputChange("在吗")
+            viewModel.send()
+            viewModel.onInputChange("算了，换一句")
+
+            viewModel.stop()
+
+            assertFalse(viewModel.state.value.sending)
+            assertEquals("算了，换一句", viewModel.state.value.input)
+        }
+
+    /** 用户消息已经落库后再停止：输入框保持清空，避免同一句再发一次。 */
+    @Test
+    fun stopAfterTheUserMessageIsStoredLeavesTheDraftCleared() =
+        runTest {
+            val hang = CompletableDeferred<Unit>()
+            val viewModel = viewModel(GatePlayStore(), hangSend = hang)
+            viewModel.load(CHARACTER)
+            viewModel.onInputChange("在吗")
+            viewModel.send()
+            assertTrue(viewModel.state.value.sending)
+            assertEquals("", viewModel.state.value.input)
+
+            viewModel.stop()
+            hang.complete(Unit)
+
+            assertFalse(viewModel.state.value.sending)
+            assertEquals("", viewModel.state.value.input)
+        }
+
     /** 发送还在等的时候又改了草稿：失败回填不能把用户新写的内容盖掉。 */
     @Test
     fun aDraftTypedWhileSendingSurvivesTheFailure() =
@@ -160,6 +215,7 @@ class ChatViewModelPlayTest {
     private fun viewModel(
         play: PlayStore,
         providerGate: CompletableDeferred<Unit>? = null,
+        hangSend: CompletableDeferred<Unit>? = null,
     ): ChatViewModel {
         val conversation =
             ConversationEntity(
@@ -169,16 +225,36 @@ class ChatViewModelPlayTest {
                 createdAt = NOW,
                 updatedAt = NOW,
             )
+        val provider =
+            hangSend?.let {
+                ProviderEntity(
+                    id = PROVIDER,
+                    name = "本地",
+                    baseUrl = "http://127.0.0.1:9/v1",
+                    model = "test-model",
+                    createdAt = NOW,
+                )
+            }
+        val http =
+            if (hangSend == null) {
+                OkHttpClient()
+            } else {
+                OkHttpClient.Builder().addInterceptor { chain ->
+                    runBlocking { hangSend.await() }
+                    chain.proceed(chain.request())
+                }.build()
+            }
+        val secrets = SecretStub(provider?.let { API_KEY })
         val host =
             TurnHost(
                 chat = ChatRepository(ConversationDaoStub(conversation), MessageDaoStub()),
-                providers = ProviderRepository(ProviderDaoStub(providerGate), SecretStub()),
+                providers = ProviderRepository(ProviderDaoStub(providerGate, provider), secrets),
                 books = WorldBookRepository(WorldBookDaoStub()),
                 settings = SettingsRepository(SettingsDaoStub()),
                 memories = MemoryRepository(MemoryDaoStub()),
                 bindings = BindingRepository(BindingDaoStub()),
                 ledgers = LedgerRepository(LedgerDaoStub()),
-                httpClient = OkHttpClient(),
+                httpClient = http,
                 play = play,
             )
         val character =
@@ -310,11 +386,18 @@ class ChatViewModelPlayTest {
     }
 
     private class MessageDaoStub : MessageDao {
+        private var nextId = 1L
+        private val rows = mutableListOf<MessageEntity>()
+
         override fun observeByConversation(conversationId: Long): Flow<List<MessageEntity>> = flowOf(emptyList())
 
-        override suspend fun listByConversation(conversationId: Long): List<MessageEntity> = emptyList()
+        override suspend fun listByConversation(conversationId: Long): List<MessageEntity> = rows.toList()
 
-        override suspend fun insert(entity: MessageEntity): Long = entity.id
+        override suspend fun insert(entity: MessageEntity): Long {
+            val id = if (entity.id == 0L) nextId++ else entity.id
+            rows += entity.copy(id = id)
+            return id
+        }
 
         override suspend fun updateContent(
             id: Long,
@@ -327,15 +410,16 @@ class ChatViewModelPlayTest {
 
     private class ProviderDaoStub(
         private val gate: CompletableDeferred<Unit>? = null,
+        private val provider: ProviderEntity? = null,
     ) : ProviderDao {
         override fun observeAll(): Flow<List<ProviderEntity>> = emptyFlow()
 
-        override suspend fun getById(id: Long): ProviderEntity? = null
+        override suspend fun getById(id: Long): ProviderEntity? = provider?.takeIf { it.id == id }
 
         override suspend fun getFirstEnabled(): ProviderEntity? {
             // 卡在这里等闸门：这一轮还没开始，界面上的草稿可以随便改。
             gate?.await()
-            return null
+            return provider
         }
 
         override suspend fun upsert(entity: ProviderEntity): Long = entity.id
@@ -343,13 +427,15 @@ class ChatViewModelPlayTest {
         override suspend fun deleteById(id: Long) = Unit
     }
 
-    private class SecretStub : SecretStore {
+    private class SecretStub(
+        private val apiKey: String? = null,
+    ) : SecretStore {
         override fun put(
             key: String,
             value: String,
         ) = Unit
 
-        override fun get(key: String): String? = null
+        override fun get(key: String): String? = apiKey
 
         override fun delete(key: String) = Unit
     }
@@ -402,12 +488,21 @@ class ChatViewModelPlayTest {
             status: String,
             updatedAt: Long,
         ) = Unit
+
+        override suspend fun setStatusIf(
+            id: Long,
+            status: String,
+            requiredStatus: String,
+            updatedAt: Long,
+        ): Int = 0
     }
 
     private companion object {
         const val CHARACTER = 1L
         const val CONVERSATION = 4L
+        const val PROVIDER = 2L
         const val NOW = 1L
+        const val API_KEY = "sk-test"
         const val CHECK_ID = 1L
         const val NAME = "店员"
     }

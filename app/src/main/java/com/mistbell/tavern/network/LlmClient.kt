@@ -1,7 +1,9 @@
 package com.mistbell.tavern.network
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.serialization.json.Json
@@ -97,13 +99,13 @@ class LlmClient(
             data: String,
         ) {
             if (data == DONE_MARKER) {
-                scope.trySend(LlmChunk(content = "", done = true))
+                scope.deliver(LlmChunk(content = "", done = true))
                 scope.close()
                 return
             }
             val content = extractContent(data) ?: return
             if (content.isNotEmpty()) {
-                scope.trySend(LlmChunk(content = content))
+                scope.deliver(LlmChunk(content = content))
             }
         }
 
@@ -114,8 +116,8 @@ class LlmClient(
         ) {
             val fallback = response?.let { readJsonFallback(it) }
             if (fallback != null) {
-                scope.trySend(LlmChunk(content = fallback))
-                scope.trySend(LlmChunk(content = "", done = true))
+                scope.deliver(LlmChunk(content = fallback))
+                scope.deliver(LlmChunk(content = "", done = true))
                 scope.close()
                 return
             }
@@ -125,6 +127,17 @@ class LlmClient(
         override fun onClosed(eventSource: EventSource) {
             scope.close()
         }
+    }
+
+    /**
+     * 把一个分片交到收集方。
+     *
+     * [trySend] 在缓冲区满时失败，而且这一段不会送达。长回复就会静默缺字。
+     * 回调线程在这里等到有空位。收集方取消后通道已关，结果直接丢掉，不能把回调线程打崩。
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun ProducerScope<LlmChunk>.deliver(chunk: LlmChunk) {
+        trySendBlocking(chunk)
     }
 
     /**

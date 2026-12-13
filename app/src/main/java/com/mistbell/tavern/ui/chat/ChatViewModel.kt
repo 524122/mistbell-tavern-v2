@@ -19,6 +19,7 @@ import com.mistbell.tavern.data.story.StoryOptions
 import com.mistbell.tavern.host.PlayAction
 import com.mistbell.tavern.host.PlayActions
 import com.mistbell.tavern.host.SendRequest
+import com.mistbell.tavern.host.SendStopped
 import com.mistbell.tavern.host.TurnRunner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -123,7 +124,17 @@ class ChatViewModel(
                             _state.update { it.copy(streamingText = StoryOptions.parse(partial).prose) }
                         }
                     } catch (error: CancellationException) {
-                        _state.update { it.copy(streamingText = "", sending = false) }
+                        // 准备阶段点了停止：用户消息还没落库，把刚清掉的草稿还回去。
+                        // 已经落库，或等待期间又写了新的，就保持现在的输入框。
+                        val userSaved = (error as? SendStopped)?.userSaved == true
+                        val restore = !userSaved && !inputTouchedWhileSending
+                        _state.update {
+                            it.copy(
+                                streamingText = "",
+                                sending = false,
+                                input = if (restore) text else it.input,
+                            )
+                        }
                         throw error
                     }
                 _state.update {

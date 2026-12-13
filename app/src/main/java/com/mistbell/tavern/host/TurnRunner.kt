@@ -1,11 +1,11 @@
 package com.mistbell.tavern.host
 
-import android.database.SQLException
 import com.mistbell.tavern.capability.HistoryLine
 import com.mistbell.tavern.capability.KnownFact
 import com.mistbell.tavern.capability.MemoryPrompt
 import com.mistbell.tavern.capability.PlayPrompt
 import com.mistbell.tavern.capability.RecallLines
+import com.mistbell.tavern.capability.StoredCheck
 import com.mistbell.tavern.core.Effect
 import com.mistbell.tavern.core.TurnEvent
 import com.mistbell.tavern.core.TurnMachine
@@ -29,10 +29,7 @@ import com.mistbell.tavern.network.LlmRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /** 一轮发送要的输入。历史在外壳里现读，不让界面把快照传来传去。 */
 data class SendRequest(
@@ -51,11 +48,27 @@ data class SendOutcome(
 )
 
 /**
+ * 玩家点了停止。
+ *
+ * 用户消息可能还没落库。界面靠 [userSaved] 决定要不要把草稿还回去。
+ * 这仍然是取消：调用方收到的不能换成保存失败。
+ */
+class SendStopped(
+    val userSaved: Boolean,
+    cause: CancellationException,
+) : CancellationException(cause.message) {
+    init {
+        // JVM 的 CancellationException 没有带 cause 的构造器。原因挂在这里，停止仍然是取消。
+        initCause(cause)
+    }
+}
+
+/**
  * 跑一轮对话。
  *
  * 状态怎么转由 [TurnMachine] 决定，这里只执行它列出的副作用。
  * 取消时已经收到的回复仍然落库，不回滚用户刚写进去的那句。
- * 半截回复没有把判定说完，不消耗还在等待叙述的那一次。
+ * 半截回复不消耗还在等待叙述的那一次；正常说完时结果句由宿主补进正文。
  */
 class TurnRunner(
     val host: TurnHost,
@@ -64,6 +77,7 @@ class TurnRunner(
 ) {
     private val extractor = PhaseExtractor(host, scope, clock)
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun send(
         request: SendRequest,
         onExtracted: suspend () -> Unit = {},
@@ -76,28 +90,54 @@ class TurnRunner(
             // 它们以前写在 try 之前，异常直接穿过调用方——界面只捕获取消，应用当场崩。
             val provider = host.providers.firstEnabled() ?: error(NO_PROVIDER)
             val assembled = assemble(request, provider)
-            val started = Draft(request, provider, assembled.prompt, assembled.narratedCheckId)
+            val started = Draft(request, provider, assembled.prompt, assembled.narratedCheck)
             draft = started
             drive(started, onPartial, onExtracted)
         } catch (error: CancellationException) {
-            draft?.let { withContext(NonCancellable) { saveSettled(it, onExtracted) } }
-            throw error
-        } catch (error: IOException) {
-            failure = error
-        } catch (error: IllegalStateException) {
-            failure = error
-        } catch (error: SQLException) {
+            // 取消时已经读到的半截回复要留下。保存自己失败也不能把取消吞掉：界面靠它收尾。
+            // 恢复再失败更不能换掉取消：取消是这一轮的主因。
+            // 用户消息还没落库时，界面要把草稿还回去，所以把落库与否带在取消上。
+            val current = draft
+            val stopped =
+                error as? SendStopped
+                    ?: SendStopped(userSaved = current != null && current.userId != 0L, cause = error)
+            TurnRecovery.keepCancellation(stopped) {
+                current?.let { saveSettled(it, onExtracted) }
+            }
+        } catch (error: Exception) {
+            // 除了取消，什么异常都要变成一条错误：界面只捕获取消，
+            // 漏出去的异常（事务里的运行时异常也算）会当场把应用带崩。
             failure = error
         }
         val current = draft
-        if (failure != null || current == null) {
-            // 中途失败：屏幕上已经读到的半截回复要留下，不能落库失败就凭空消失。
-            current?.let { saveSettled(it, onExtracted) }
-            val userSaved = current != null && current.userId != 0L
-            return SendOutcome(error = failure?.message ?: NO_PROVIDER, userSaved = userSaved)
+        return when {
+            current == null -> SendOutcome(error = TurnRecovery.reason(failure, SEND_FAILED))
+            failure != null -> {
+                // 中途失败：屏幕上已经读到的半截回复要留下，不能落库失败就凭空消失。
+                // 保存自己再失败也只是这一轮没存成，不能把异常抛给界面把应用带崩。
+                val recovery = TurnRecovery.keep { saveSettled(current, onExtracted) }
+                // 回复已经落库时不能再报「没能存下来」：抽取没排上是另一回事。
+                val lost =
+                    when {
+                        recovery != null -> " 半截回复没能存下来：" + TurnRecovery.reason(recovery, UNKNOWN)
+                        current.enqueueFailure != null -> " 记忆抽取这次没排上，下一轮再试。"
+                        else -> ""
+                    }
+                val reason = TurnRecovery.reason(failure, SEND_FAILED)
+                SendOutcome(error = reason + lost, userSaved = current.userId != 0L)
+            }
+            else -> {
+                // 溯源要回读这一轮的消息；读不出来也不能把已经发出去的一轮变成崩溃。
+                val messages = TurnRecovery.readBack(host, request.conversationId)
+                if (messages.isFailure) {
+                    val cause = TurnRecovery.reason(messages.exceptionOrNull(), UNKNOWN)
+                    SendOutcome(error = TRACE_FAILED + "原因：" + cause, userSaved = true)
+                } else {
+                    val trace = LedgerView.trace(current.assembly.ledger, messages.getOrThrow())
+                    SendOutcome(trace = trace, userSaved = true)
+                }
+            }
         }
-        val messages = host.chat.listMessages(request.conversationId)
-        return SendOutcome(trace = LedgerView.trace(current.assembly.ledger, messages), userSaved = true)
     }
 
     private suspend fun drive(
@@ -155,7 +195,7 @@ class TurnRunner(
         client.stream(request).collect { chunk ->
             if (!chunk.done) {
                 draft.partial += chunk.content
-                onPartial(draft.partial)
+                onPartial(CheckNarration.preview(draft.partial, draft.narratedCheck))
                 draft.state = TurnMachine.reduce(draft.state, TurnEvent.Chunk(chunk.content)).state
             }
         }
@@ -169,43 +209,63 @@ class TurnRunner(
         if (draft.userId == 0L) return
         // 没有正文就不落助手消息：首段到达前点停止，或者网络一上来就失败，
         // 存一条空回复只会让聊天里多一个空白气泡，账本也没有对应的回复可指。
-        if (draft.assistantId == 0L && draft.partial.isNotBlank()) {
-            draft.assistantId =
-                host.chat.appendMessage(
-                    conversationId = draft.request.conversationId,
-                    role = MessageRole.ASSISTANT,
-                    content = draft.partial,
-                    traceJson = draft.assembly.trace.toJson(),
-                    createdAt = clock(),
-                )
-        }
-        if (!draft.ledgerSaved && draft.assistantId != 0L) {
-            host.ledgers.save(
-                conversationId = draft.request.conversationId,
-                turnId = draft.userId,
-                ledger = draft.assembly.ledger,
-                variantMessageId = draft.assistantId,
-                createdAt = clock(),
-            )
-            val options = StoryOptions.parse(draft.partial)
-            if (options.attempted) {
+        // 正常说完才把判定结果句算进正文；半截回复不补句，但占位符不能原样入库。
+        val narrated = draft.narratedCheck
+        val text =
+            if (draft.streamCompleted) {
+                CheckNarration.settle(draft.partial, narrated)
+            } else {
+                CheckNarration.partial(draft.partial, narrated)
+            }
+        // 助手消息、账本和判定确认要么一起落库，要么一起不落：
+        // 断在半路会留下「历史里有结果句、判定却还挂着」的状态，下一轮就讲第二遍。
+        // 标志位等事务提交后才写回草稿：回滚之后重试必须重新插入，不能当成已经存过。
+        var assistantId = draft.assistantId
+        var ledgerSaved = draft.ledgerSaved
+        host.transactions {
+            // 收到的片段要有内容，清洗之后也得剩下正文：
+            // 半截占位符洗完是空串，照插会留下一条空白气泡，账本也没有对应的回复可指。
+            if (assistantId == 0L && draft.partial.isNotBlank() && text.isNotBlank()) {
+                assistantId =
+                    host.chat.appendMessage(
+                        conversationId = draft.request.conversationId,
+                        role = MessageRole.ASSISTANT,
+                        content = text,
+                        traceJson = draft.assembly.trace.toJson(),
+                        createdAt = clock(),
+                    )
+            }
+            if (!ledgerSaved && assistantId != 0L) {
                 host.ledgers.save(
                     conversationId = draft.request.conversationId,
                     turnId = draft.userId,
-                    ledger = StoryOptions.ledger(options),
-                    variantMessageId = draft.assistantId,
+                    ledger = draft.assembly.ledger,
+                    variantMessageId = assistantId,
                     createdAt = clock(),
                 )
+                val options = StoryOptions.parse(text)
+                if (options.attempted) {
+                    host.ledgers.save(
+                        conversationId = draft.request.conversationId,
+                        turnId = draft.userId,
+                        ledger = StoryOptions.ledger(options),
+                        variantMessageId = assistantId,
+                        createdAt = clock(),
+                    )
+                }
+                ledgerSaved = true
             }
-            draft.ledgerSaved = true
+            // 停下来的半截回复也会进这个函数，只为把已收到的文字留下。
+            // 判定要等这段回复已经落库、并且结果句真的在正文里，才算被叙述过。
+            if (assistantId != 0L && narrated != null && CheckNarration.narrated(text, narrated)) {
+                host.play.acknowledgePrompt(draft.request.conversationId, narrated.id)
+            }
         }
-        // 停下来的半截回复也会进这个函数，只为把已收到的文字留下。
-        // 判定要等模型正常说完、并且这段回复已经落库，才算被叙述过。
-        val narratedCheckId = draft.narratedCheckId
-        if (draft.streamCompleted && draft.assistantId != 0L && narratedCheckId != null) {
-            host.play.acknowledgePrompt(draft.request.conversationId, narratedCheckId)
-        }
-        enqueueIfDue(draft, onExtracted)
+        draft.assistantId = assistantId
+        draft.ledgerSaved = ledgerSaved
+        // 抽取排队失败不影响这一轮：回复已经落库，不能报成「没能存下来」。
+        // 失败记在草稿上，下一轮还能再排。
+        draft.enqueueFailure = TurnRecovery.bestEffort { enqueueIfDue(draft, onExtracted) }
     }
 
     private suspend fun enqueueIfDue(
@@ -283,11 +343,11 @@ class TurnRunner(
                     play = sheet.prompt,
                 ),
             )
-        return Assembled(prompt, sheet.narratedCheckId)
+        return Assembled(prompt, sheet.narratedCheck)
     }
 
     /**
-     * 玩法关着时交一份空的 [PlayPrompt]，也不记下判定 id。
+     * 玩法关着时交一份空的 [PlayPrompt]，也不记下判定。
      *
      * 最近一次判定留给界面。这里只在玩法开着时带还没叙述过的那一次。
      * 关掉再打开，没讲过的判定仍可以进下一次回复。
@@ -307,7 +367,7 @@ class TurnRunner(
             } else {
                 PlayPrompt()
             }
-        return PromptPlay(prompt, pending?.id?.takeIf { it > 0L })
+        return PromptPlay(prompt, pending?.takeIf { it.id > 0L })
     }
 
     private fun client(provider: ProviderEntity): LlmClient {
@@ -318,19 +378,19 @@ class TurnRunner(
 
     private class PromptPlay(
         val prompt: PlayPrompt,
-        val narratedCheckId: Long?,
+        val narratedCheck: StoredCheck?,
     )
 
     private class Assembled(
         val prompt: PromptAssembly,
-        val narratedCheckId: Long?,
+        val narratedCheck: StoredCheck?,
     )
 
     private class Draft(
         val request: SendRequest,
         val provider: ProviderEntity,
         val assembly: PromptAssembly,
-        val narratedCheckId: Long?,
+        val narratedCheck: StoredCheck?,
     ) {
         var state: TurnState = TurnState.Idle
         var partial: String = ""
@@ -341,11 +401,16 @@ class TurnRunner(
 
         /** 模型流正常结束才为真。点停止时回复仍落库，但这轮还没把判定叙述完。 */
         var streamCompleted: Boolean = false
+
+        /** 抽取排队失败的原因。回复已经落库，这只是没排上抽取，不是这一轮失败。 */
+        var enqueueFailure: Throwable? = null
     }
 
     private companion object {
         const val NO_PROVIDER = "还没有配置模型提供商，先去设置里加一个。"
         const val SEND_FAILED = "这一轮没能发出去，稍后再试。"
+        const val TRACE_FAILED = "这一轮已经发出去了，但注入溯源没能读出来。"
+        const val UNKNOWN = "原因不明"
         const val NO_KEY = "这个提供商还没有填 API key。"
         const val DONE = "done"
     }
