@@ -42,12 +42,17 @@ private const val WELCOME_BUTTON_CONTENT = 0xFF263B32
 @Composable
 internal fun CharacterListHeader(
     state: CharacterListState,
+    shownCount: Int,
     noMatches: Boolean,
     onSearchChange: (String) -> Unit,
     actions: CharacterActions,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        WelcomeCard(actions)
+        if (CharacterListFeedback.showFullWelcome(state.characters.size)) {
+            WelcomeCard(actions)
+        } else {
+            CompactWelcome(actions)
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -55,7 +60,7 @@ internal fun CharacterListHeader(
         ) {
             Text("我的角色", style = MaterialTheme.typography.titleLarge)
             Text(
-                "${state.characters.size} 位",
+                CharacterListFeedback.countLabel(shownCount),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -119,7 +124,20 @@ private fun WelcomeCard(actions: CharacterActions) {
 }
 
 /**
+ * 已经有角色时，创建和导入收成一行，把屏幕让给列表。
+ */
+@Composable
+private fun CompactWelcome(actions: CharacterActions) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = actions.onCreate, modifier = Modifier.weight(1f)) { Text("创建角色") }
+        TextButton(onClick = actions.onImport, modifier = Modifier.weight(1f)) { Text("导入角色卡") }
+    }
+}
+
+/**
  * 顶部提示：导入错误、导出结果、空列表/无匹配提示。
+ *
+ * 提示单独占满一行。贴在搜索框下沿、又从屏幕左缘起笔时，第一个字会被裁掉。
  */
 @Composable
 private fun HeaderNotices(
@@ -127,14 +145,11 @@ private fun HeaderNotices(
     noMatches: Boolean,
 ) {
     state.importError?.let {
-        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        NoticeLine(it, MaterialTheme.colorScheme.error)
     }
     state.exportNotice?.let { notice ->
-        Text(
-            notice.text,
-            color = if (notice.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
+        val color = if (notice.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        NoticeLine(notice.text, color)
     }
     if (state.characters.isEmpty()) {
         Text(
@@ -144,6 +159,22 @@ private fun HeaderNotices(
     } else if (noMatches) {
         Text("没有找到匹配的角色。", style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+/** 导出和导入的结果独占一行，避免贴着搜索框时把第一个字裁掉。 */
+@Composable
+private fun NoticeLine(
+    text: String,
+    color: Color,
+) {
+    Text(
+        text = text,
+        modifier = Modifier.fillMaxWidth(),
+        color = color,
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /**
