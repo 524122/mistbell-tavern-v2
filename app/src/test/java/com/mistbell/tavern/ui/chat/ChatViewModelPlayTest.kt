@@ -52,6 +52,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -88,6 +89,38 @@ class ChatViewModelPlayTest {
             assertFalse(viewModel.state.value.settling)
             assertEquals(1, play.settlements)
             assertTrue(viewModel.state.value.checkText?.contains(BuiltInPlay.CHECK_NAME) == true)
+        }
+
+    /** 结算还没落库时点发送：请求要丢掉，草稿留在输入框里。 */
+    @Test
+    fun sendWhileSettlingIsDroppedAndKeepsTheDraft() =
+        runTest {
+            val play = GatePlayStore()
+            val viewModel = viewModel(play)
+            viewModel.load(CHARACTER)
+            viewModel.play(PlayAction.Probe)
+            assertTrue(viewModel.state.value.settling)
+
+            viewModel.onInputChange("在吗")
+            viewModel.send()
+            assertEquals("在吗", viewModel.state.value.input)
+            assertFalse(viewModel.state.value.sending)
+
+            play.release.complete(Unit)
+            assertFalse(viewModel.state.value.settling)
+        }
+
+    /** 一个提供商都没配：这句话没落库，要回到输入框，界面上给一条错误而不是崩。 */
+    @Test
+    fun sendWithoutAProviderKeepsTheDraftAndShowsTheError() =
+        runTest {
+            val viewModel = viewModel(GatePlayStore())
+            viewModel.load(CHARACTER)
+            viewModel.onInputChange("在吗")
+            viewModel.send()
+            assertEquals("在吗", viewModel.state.value.input)
+            assertNotNull(viewModel.state.value.error)
+            assertFalse(viewModel.state.value.sending)
         }
 
     private fun viewModel(play: PlayStore): ChatViewModel {

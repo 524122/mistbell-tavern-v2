@@ -89,7 +89,13 @@ class ChatViewModel(
 
     fun send() {
         val text = _state.value.input.trim()
-        if (text.isEmpty() || _state.value.sending) return
+        // 结算还没落库时也发不出去：提示词可能读到旧状态，关玩法也可能还没生效。
+        if (text.isEmpty() || _state.value.sending || _state.value.settling) return
+        if (conversationId == 0L) {
+            // 会话还没建好：这时发出去的请求带着 conversationId = 0 和一张空角色卡。
+            _state.update { it.copy(error = NOT_READY) }
+            return
+        }
         val request = SendRequest(conversationId, loadedCharacterId, card, text)
         job =
             viewModelScope.launch {
@@ -117,6 +123,8 @@ class ChatViewModel(
                         sending = false,
                         error = outcome.error,
                         trace = outcome.trace ?: it.trace,
+                        // 用户这句话没落库就失败了：把刚清掉的草稿还回去，别让它凭空消失。
+                        input = if (outcome.error != null && !outcome.userSaved) text else it.input,
                     )
                 }
                 refreshMemories()
@@ -130,7 +138,7 @@ class ChatViewModel(
     /**
      * 玩家写入、发起检定，或打开玩法。模型回复不会走到这里。
      *
-     * 普通聊天是默认。开关走在结算之前，不占 settling。
+     * 普通聊天是默认。开关落库期间也占 settling：不然关掉玩法还没写进库就能发送，这一轮仍会注入玩法。
      * 关掉时界面不画 HUD，这一轮提示词也不带状态和判定。
      * 已经结算、还没叙述的判定留着，再打开仍可以讲一次。
      * 结算没完成时再点一次直接丢掉。
@@ -141,6 +149,7 @@ class ChatViewModel(
             val enabled = action.enabled
             if (_state.value.playEnabled != enabled) {
                 viewModelScope.launch {
+                    _state.update { it.copy(settling = true) }
                     try {
                         runner.host.chat.setPlayEnabled(conversationId, enabled)
                         refreshMemories()
@@ -149,6 +158,8 @@ class ChatViewModel(
                         _state.update { it.copy(error = error.message) }
                     } catch (error: SQLException) {
                         _state.update { it.copy(error = error.message) }
+                    } finally {
+                        _state.update { it.copy(settling = false) }
                     }
                 }
             }
@@ -246,5 +257,9 @@ class ChatViewModel(
         val stored = messages.lastOrNull { it.traceJson != null }?.traceJson?.let { InjectionTrace.fromJson(it) }
         val trace = ledger?.let { LedgerView.trace(it, messages) } ?: stored
         if (trace != null) _state.update { it.copy(trace = trace) }
+    }
+
+    private companion object {
+        const val NOT_READY = "会话还没准备好，稍等一下再发。"
     }
 }

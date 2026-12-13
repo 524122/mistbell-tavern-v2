@@ -1,5 +1,6 @@
 package com.mistbell.tavern.host
 
+import android.database.SQLException
 import com.mistbell.tavern.capability.HistoryLine
 import com.mistbell.tavern.capability.KnownFact
 import com.mistbell.tavern.capability.MemoryPrompt
@@ -45,6 +46,8 @@ data class SendRequest(
 data class SendOutcome(
     val trace: InjectionTrace? = null,
     val error: String? = null,
+    /** 用户这句话有没有落库。没落库就失败时，界面要把草稿还回去。 */
+    val userSaved: Boolean = false,
 )
 
 /**
@@ -66,25 +69,35 @@ class TurnRunner(
         onExtracted: suspend () -> Unit = {},
         onPartial: (String) -> Unit,
     ): SendOutcome {
-        val provider = host.providers.firstEnabled() ?: error(NO_PROVIDER)
-        val assembled = assemble(request, provider)
-        val draft = Draft(request, provider, assembled.prompt, assembled.narratedCheckId)
-        var errorMessage: String? = null
+        var draft: Draft? = null
+        var failure: Throwable? = null
         try {
-            drive(draft, onPartial, onExtracted)
+            // 选提供商和装配提示词自己也会失败：一个都没配、或者库读不出来。
+            // 它们以前写在 try 之前，异常直接穿过调用方——界面只捕获取消，应用当场崩。
+            val provider = host.providers.firstEnabled() ?: error(NO_PROVIDER)
+            val assembled = assemble(request, provider)
+            val started = Draft(request, provider, assembled.prompt, assembled.narratedCheckId)
+            draft = started
+            drive(started, onPartial, onExtracted)
         } catch (error: CancellationException) {
-            if (draft.userId != 0L) withContext(NonCancellable) { saveSettled(draft, onExtracted) }
+            draft?.let { withContext(NonCancellable) { saveSettled(it, onExtracted) } }
             throw error
         } catch (error: IOException) {
-            enqueueIfDue(draft, onExtracted)
-            errorMessage = error.message
+            failure = error
         } catch (error: IllegalStateException) {
-            enqueueIfDue(draft, onExtracted)
-            errorMessage = error.message
+            failure = error
+        } catch (error: SQLException) {
+            failure = error
         }
-        if (errorMessage != null) return SendOutcome(error = errorMessage)
+        val current = draft
+        if (failure != null || current == null) {
+            // 中途失败：屏幕上已经读到的半截回复要留下，不能落库失败就凭空消失。
+            current?.let { saveSettled(it, onExtracted) }
+            val userSaved = current != null && current.userId != 0L
+            return SendOutcome(error = failure?.message ?: NO_PROVIDER, userSaved = userSaved)
+        }
         val messages = host.chat.listMessages(request.conversationId)
-        return SendOutcome(trace = LedgerView.trace(draft.assembly.ledger, messages))
+        return SendOutcome(trace = LedgerView.trace(current.assembly.ledger, messages), userSaved = true)
     }
 
     private suspend fun drive(
@@ -152,7 +165,11 @@ class TurnRunner(
         draft: Draft,
         onExtracted: suspend () -> Unit,
     ) {
-        if (draft.assistantId == 0L) {
+        // 用户消息都没落库，这一轮就还没开始：取消或失败发生在落库之前，没有东西要留。
+        if (draft.userId == 0L) return
+        // 没有正文就不落助手消息：首段到达前点停止，或者网络一上来就失败，
+        // 存一条空回复只会让聊天里多一个空白气泡，账本也没有对应的回复可指。
+        if (draft.assistantId == 0L && draft.partial.isNotBlank()) {
             draft.assistantId =
                 host.chat.appendMessage(
                     conversationId = draft.request.conversationId,
@@ -162,7 +179,7 @@ class TurnRunner(
                     createdAt = clock(),
                 )
         }
-        if (!draft.ledgerSaved) {
+        if (!draft.ledgerSaved && draft.assistantId != 0L) {
             host.ledgers.save(
                 conversationId = draft.request.conversationId,
                 turnId = draft.userId,
@@ -185,7 +202,7 @@ class TurnRunner(
         // 停下来的半截回复也会进这个函数，只为把已收到的文字留下。
         // 判定要等模型正常说完、并且这段回复已经落库，才算被叙述过。
         val narratedCheckId = draft.narratedCheckId
-        if (draft.streamCompleted && narratedCheckId != null) {
+        if (draft.streamCompleted && draft.assistantId != 0L && narratedCheckId != null) {
             host.play.acknowledgePrompt(draft.request.conversationId, narratedCheckId)
         }
         enqueueIfDue(draft, onExtracted)
@@ -328,6 +345,7 @@ class TurnRunner(
 
     private companion object {
         const val NO_PROVIDER = "还没有配置模型提供商，先去设置里加一个。"
+        const val SEND_FAILED = "这一轮没能发出去，稍后再试。"
         const val NO_KEY = "这个提供商还没有填 API key。"
         const val DONE = "done"
     }
