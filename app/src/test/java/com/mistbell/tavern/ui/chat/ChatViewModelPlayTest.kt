@@ -56,7 +56,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** 结算还停在库里时再点一次，不能再开一轮检定。 */
+/** 结算还停在库里时再点一次，不能再开一轮检定。没有新消息时连点两次也要换事件 ID。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModelPlayTest {
     @Before
@@ -88,6 +88,22 @@ class ChatViewModelPlayTest {
             assertFalse(viewModel.state.value.settling)
             assertEquals(1, play.settlements)
             assertTrue(viewModel.state.value.checkText?.contains(BuiltInPlay.CHECK_NAME) == true)
+        }
+
+    @Test
+    fun twoProbesWithoutNewMessagesGetDifferentEvents() =
+        runTest {
+            val play = GatePlayStore()
+            val viewModel = viewModel(play)
+            viewModel.load(CHARACTER)
+
+            viewModel.play(PlayAction.Probe)
+            play.release.complete(Unit)
+            viewModel.play(PlayAction.Probe)
+            play.release.complete(Unit)
+
+            assertEquals(2, play.checkTurnIds.size)
+            assertTrue(play.checkTurnIds[0] != play.checkTurnIds[1])
         }
 
     private fun viewModel(play: PlayStore): ChatViewModel {
@@ -124,6 +140,7 @@ class ChatViewModelPlayTest {
 
     private class GatePlayStore : PlayStore {
         var settlements = 0
+        val checkTurnIds = mutableListOf<Long>()
         val release = CompletableDeferred<Unit>()
         private val saved = mutableListOf<StateCell>()
         private var check: StoredCheck? = null
@@ -146,6 +163,7 @@ class ChatViewModelPlayTest {
         }
 
         override suspend fun saveCheck(write: CheckWrite) {
+            checkTurnIds += write.turnId
             check = write.check.copy(id = CHECK_ID, pendingPrompt = true)
         }
 

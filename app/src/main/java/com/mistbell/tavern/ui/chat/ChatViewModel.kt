@@ -66,6 +66,7 @@ class ChatViewModel(
     private var loadedCharacterId = 0L
     private var conversationId = 0L
     private var job: Job? = null
+    private var lastEventId = 0L
 
     fun load(characterId: Long) {
         viewModelScope.launch {
@@ -153,8 +154,11 @@ class ChatViewModel(
                 }
             }
         } else {
-            val seed = conversationId xor _state.value.messages.size.toLong()
             val now = System.currentTimeMillis()
+            // 事件 ID 既是这次结算的随机种子，也是这一轮所有记录的 turnId。
+            // 以前用「会话 ID xor 消息数」当种子：没有新消息时连点两次，种子相同、掷骰相同。
+            val eventId = maxOf(now, lastEventId + 1)
+            lastEventId = eventId
             val notice =
                 if (action is PlayAction.Write) {
                     PlayCopy.wrote(action.path, action.value)
@@ -169,7 +173,7 @@ class ChatViewModel(
                             store = runner.host.play,
                             conversationId = conversationId,
                             action = action,
-                            seed = seed,
+                            eventId = eventId,
                             now = now,
                         )
                     refreshMemories()

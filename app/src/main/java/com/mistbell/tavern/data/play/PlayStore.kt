@@ -3,7 +3,11 @@ package com.mistbell.tavern.data.play
 import com.mistbell.tavern.capability.StateCell
 import com.mistbell.tavern.capability.StoredCheck
 
-/** 一次要落库的状态。写者记在行上，方便以后对账，不从模型回复里推断。 */
+/**
+ * 一次要落库的状态。写者记在行上，方便以后对账，不从模型回复里推断。
+ *
+ * turnId 是这次结算的事件 ID：同一次结算写下的单元格和判定共用一个值。
+ */
 data class CellWrite(
     val conversationId: Long,
     val cell: StateCell,
