@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -53,7 +54,9 @@ fun CharacterListScreen(
     val importError by viewModel.importError.collectAsStateWithLifecycle()
     val exportNotice by viewModel.exportNotice.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var pendingExportId by remember { mutableStateOf(0L) }
+    // 系统文件选择器打开期间 Activity 可能重建，普通 remember 会把待导出的角色 id 复位成 0，
+    // 回来后导出的就不是刚才选的那一位。导出失败时 ViewModel 会给出提示，不会写坏文件。
+    var pendingExportId by rememberSaveable { mutableStateOf(0L) }
     var searchQuery by remember { mutableStateOf("") }
 
     val importLauncher = rememberImportLauncher { uri -> viewModel.importCard(context.contentResolver, uri) }

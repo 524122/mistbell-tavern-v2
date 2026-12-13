@@ -16,7 +16,9 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -98,6 +100,29 @@ class CharacterEditViewModelTest {
             assertEquals("林岚改", saved.name)
             assertEquals(CREATED_AT, saved.createdAt)
             assertFalse(dao.replacedExisting)
+        }
+
+    /** 名字空着不该存成「未命名角色」：拦住并提示，填了名字再存。 */
+    @Test
+    fun blankNameIsRejectedInsteadOfSavedAsUnnamed() =
+        runTest {
+            val repository = CharacterRepository(FakeCharacterDao())
+            val viewModel = CharacterEditViewModel(repository)
+            var saved = false
+
+            viewModel.save { saved = true }
+            assertFalse(saved)
+            assertNotNull(viewModel.nameError.value)
+
+            viewModel.update { it.copy(name = "   ") }
+            viewModel.save { saved = true }
+            assertFalse(saved)
+
+            viewModel.update { it.copy(name = "  林岚  ") }
+            viewModel.save { saved = true }
+            assertTrue(saved)
+            assertNull(viewModel.nameError.value)
+            assertEquals("林岚", repository.findByName("林岚")?.name)
         }
 
     private class FakeCharacterDao : CharacterDao {
