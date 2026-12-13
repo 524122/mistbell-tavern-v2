@@ -11,6 +11,7 @@ import com.mistbell.tavern.data.prompt.PromptBuilder
 import com.mistbell.tavern.data.prompt.PromptRequest
 import com.mistbell.tavern.data.prompt.PromptRoles
 import com.mistbell.tavern.data.repository.ChatRepository
+import com.mistbell.tavern.data.repository.insertIfEmpty
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -108,7 +109,7 @@ class GreetingSeedTest {
         }
 
     @Test
-    fun existingMessagesUseAnIdProbe() =
+    fun existingMessagesDoNotRenderOrReadHistory() =
         runTest {
             val messages = Messages()
             val chat = ChatRepository(Conversations(), messages)
@@ -116,10 +117,16 @@ class GreetingSeedTest {
             chat.appendMessage(CONVERSATION, MessageRole.ASSISTANT, "在。", createdAt = NOW)
             messages.fullReads = 0
             messages.probes = 0
-            val card = CharacterCard(name = "林岚", firstMessage = "「要买书，还是躲雨？」")
+            var rendered = 0
 
-            assertNull(GreetingSeed.place(chat, CONVERSATION, card, USER))
+            val id =
+                chat.insertIfEmpty(CONVERSATION, MessageRole.ASSISTANT) {
+                    rendered += 1
+                    "不该出现"
+                }
 
+            assertNull(id)
+            assertEquals(0, rendered)
             assertEquals(0, messages.fullReads)
             assertEquals(1, messages.probes)
             assertEquals(listOf("在吗", "在。"), messages.rows.map { it.content })
@@ -148,7 +155,7 @@ class GreetingSeedTest {
         }
 
     @Test
-    fun cancelledInsertEscapesAndReleasesTheLock() =
+    fun cancelledInsertEscapesAndCanBeRetried() =
         runTest {
             val messages = Messages()
             messages.cancelInsert = true
@@ -184,9 +191,9 @@ class GreetingSeedTest {
             return rows.filter { it.conversationId == conversationId }
         }
 
-        override suspend fun anyMessageId(conversationId: Long): Long? {
+        override suspend fun hasAnyMessage(conversationId: Long): Boolean {
             probes += 1
-            return rows.firstOrNull { it.conversationId == conversationId }?.id
+            return rows.any { it.conversationId == conversationId }
         }
 
         override suspend fun insert(entity: MessageEntity): Long {

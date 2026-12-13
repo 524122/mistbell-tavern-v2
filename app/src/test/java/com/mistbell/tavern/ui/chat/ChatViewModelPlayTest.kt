@@ -450,8 +450,8 @@ class ChatViewModelPlayTest {
             return rows.toList()
         }
 
-        override suspend fun anyMessageId(conversationId: Long): Long? {
-            return rows.firstOrNull { it.conversationId == conversationId }?.id
+        override suspend fun hasAnyMessage(conversationId: Long): Boolean {
+            return rows.any { it.conversationId == conversationId }
         }
 
         override suspend fun insert(entity: MessageEntity): Long {

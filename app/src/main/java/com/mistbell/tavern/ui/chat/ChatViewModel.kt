@@ -52,7 +52,10 @@ data class ChatUiState(
     val settling: Boolean = false,
     /** 开场白已经处理完。会话行会先出现，这条为真之后发送才不会插到开场白前面。 */
     val ready: Boolean = false,
-)
+) {
+    /** 准备好之前发送按钮不可用。页面和测试都看 [ready]，避免抢在开场白前面。 */
+    fun sendEnabled(): Boolean = ready
+}
 
 /**
  * 聊天页只留状态。一轮怎么装配、怎么落库，在 [TurnRunner]。
@@ -319,7 +322,7 @@ class ChatViewModel(
 
     private companion object {
         const val NOT_READY = "会话还没准备好，稍等一下再发。"
-        const val GREETING_FAILED = "开场白没能写上，可以直接开始。"
+        const val GREETING_FAILED = "开场白没能写上。可以直接开始，退出后再进来会再试一次。"
         const val PLAY_FAILED = "这一步没能完成，稍后再试。"
     }
 }

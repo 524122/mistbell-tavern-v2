@@ -393,7 +393,7 @@ private fun InputBar(
         if (state.sending) {
             OutlinedButton(onClick = viewModel::stop) { Text("停止") }
         } else {
-            Button(onClick = viewModel::send) { Text("发送") }
+            Button(onClick = viewModel::send, enabled = state.sendEnabled()) { Text("发送") }
         }
     }
 }
