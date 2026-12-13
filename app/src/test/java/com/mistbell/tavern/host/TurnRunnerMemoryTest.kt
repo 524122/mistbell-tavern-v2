@@ -36,6 +36,7 @@ import com.mistbell.tavern.data.repository.SettingsRepository
 import com.mistbell.tavern.data.repository.WorldBookRepository
 import com.mistbell.tavern.data.secure.SecretStore
 import com.mistbell.tavern.data.story.StoryOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -415,6 +416,44 @@ class TurnRunnerMemoryTest {
                 assertNull(outcome.trace)
                 dao?.failReadOnCall = 0
                 assertEquals(seed().size + 2, runner.host.chat.listMessages(CONVERSATION).size)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    /** 溯源回读时取消：用户消息已经落库，取消要带上这个结果，不能变成普通取消。 */
+    @Test
+    fun cancellingTheTraceReadBackReportsTheUserMessageAsSaved() =
+        runTest {
+            server.enqueue(sse("好。"))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                var dao: FakeMessageDao? = null
+                val hooks =
+                    PlayHooks(
+                        onMessageDao = {
+                            dao = it
+                            it.failReadOnCall = 2
+                            it.readFailure = { CancellationException("回读被取消") }
+                        },
+                    )
+                val runner = TurnRunner(host(false, hooks = hooks), scope) { CLOCK }
+                var thrown: CancellationException? = null
+                val job =
+                    launch {
+                        try {
+                            runner.send(request(), onPartial = {})
+                        } catch (error: CancellationException) {
+                            thrown = error
+                            throw error
+                        }
+                    }
+                job.join()
+                assertTrue(thrown is SendStopped)
+                assertTrue((thrown as SendStopped).userSaved)
+                dao?.failReadOnCall = 0
+                val messages = runner.host.chat.listMessages(CONVERSATION)
+                assertTrue(messages.any { it.role == "user" && it.content == CHOSEN })
             } finally {
                 scope.cancel()
             }
