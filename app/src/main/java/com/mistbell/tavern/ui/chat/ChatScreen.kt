@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -206,7 +207,14 @@ private fun MessageBubble(
     choices: List<String> = emptyList(),
     onChoose: (String) -> Unit = {},
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    // 我和角色用不同底色：长对话里不能只靠左上角的小字标签区分谁在说话。
+    val container =
+        when (role) {
+            "user" -> MaterialTheme.colorScheme.primaryContainer
+            "assistant" -> MaterialTheme.colorScheme.surfaceContainerHigh
+            else -> MaterialTheme.colorScheme.surfaceVariant
+        }
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = container)) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(roleLabel(role), style = MaterialTheme.typography.labelMedium)
             Text(content, style = MaterialTheme.typography.bodyMedium)
