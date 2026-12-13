@@ -76,6 +76,9 @@ class ChatViewModel(
             _state.update { it.copy(characterName = card.name) }
             backfillWorldBook(characterId)
             conversationId = conversationOf(characterId)
+            // 界面是新建的，上次结算用过的事件 ID 要从库里接回来：
+            // 只靠内存里的「上一个 +1」，时钟回拨或同一毫秒会把旧值再用一遍。
+            lastEventId = maxOf(lastEventId, runner.host.play.latestTurnId(conversationId))
             refreshMemories()
             openTrace()
             runner.host.chat.observeMessages(conversationId).collect { messages ->

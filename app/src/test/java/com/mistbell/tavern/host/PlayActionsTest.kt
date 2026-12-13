@@ -164,6 +164,8 @@ class PlayActionsTest {
             if (current != null && current.id <= checkId) check = current.copy(pendingPrompt = false)
         }
 
+        override suspend fun latestTurnId(conversationId: Long): Long = checkWrite?.turnId ?: 0L
+
         fun clear() {
             saved.clear()
             check = null
