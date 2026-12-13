@@ -51,6 +51,21 @@ class FactLinksTest {
         assertTrue(FactLinks.supersedeIds(indexed, link(3, 1)).isEmpty())
     }
 
+    /** other 没有键：两条都退回 other 的事实不构成改口，模型连错编号也不能作废旧条。 */
+    @Test
+    fun otherRelationIsNotAKey() {
+        val indexed = listOf(fresh("旅人", "other", "茶馆"), old(1, "旅人", "other", "书店"))
+
+        assertTrue(FactLinks.supersedeIds(indexed, link(0, 1)).isEmpty())
+    }
+
+    @Test
+    fun blankRelationIsNotAKey() {
+        val indexed = listOf(fresh("旅人", "", "茶馆"), old(1, "旅人", "", "书店"))
+
+        assertTrue(FactLinks.supersedeIds(indexed, link(0, 1)).isEmpty())
+    }
+
     private fun link(
         freshIndex: Int,
         oldIndex: Int,
