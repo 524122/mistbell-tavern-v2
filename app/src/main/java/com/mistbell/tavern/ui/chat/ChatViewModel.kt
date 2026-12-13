@@ -1,7 +1,11 @@
 package com.mistbell.tavern.ui.chat
 
+import android.database.SQLException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mistbell.tavern.capability.PlayCopy
+import com.mistbell.tavern.capability.PlayRow
+import com.mistbell.tavern.capability.PlaySheet
 import com.mistbell.tavern.core.Phase
 import com.mistbell.tavern.data.interop.CardParser
 import com.mistbell.tavern.data.interop.CharacterCard
@@ -13,6 +17,8 @@ import com.mistbell.tavern.data.prompt.InjectionTrace
 import com.mistbell.tavern.data.prompt.LedgerView
 import com.mistbell.tavern.data.repository.CharacterRepository
 import com.mistbell.tavern.data.story.StoryOptions
+import com.mistbell.tavern.host.PlayAction
+import com.mistbell.tavern.host.PlayActions
 import com.mistbell.tavern.host.SendRequest
 import com.mistbell.tavern.host.TurnRunner
 import kotlinx.coroutines.CancellationException
@@ -33,11 +39,17 @@ data class ChatUiState(
     val characterName: String = "",
     val messages: List<MessageEntity> = emptyList(),
     val memories: List<MemoryFact> = emptyList(),
+    val playRows: List<PlayRow> = emptyList(),
+    val checkText: String? = null,
+    val playEnabled: Boolean = false,
+    val playNotice: String? = null,
+    val checkPending: Boolean = false,
     val input: String = "",
     val streamingText: String = "",
     val trace: InjectionTrace? = null,
     val error: String? = null,
     val sending: Boolean = false,
+    val settling: Boolean = false,
 )
 
 /**
@@ -81,7 +93,15 @@ class ChatViewModel(
         val request = SendRequest(conversationId, loadedCharacterId, card, text)
         job =
             viewModelScope.launch {
-                _state.update { it.copy(input = "", sending = true, error = null, streamingText = "") }
+                _state.update {
+                    it.copy(
+                        input = "",
+                        sending = true,
+                        error = null,
+                        streamingText = "",
+                        playNotice = null,
+                    )
+                }
                 val outcome =
                     try {
                         runner.send(request, onExtracted = { refreshMemories() }) { partial ->
@@ -105,6 +125,68 @@ class ChatViewModel(
 
     fun stop() {
         job?.cancel()
+    }
+
+    /**
+     * 玩家写入、发起检定，或打开玩法。模型回复不会走到这里。
+     *
+     * 普通聊天是默认。开关走在结算之前，不占 settling。
+     * 关掉时界面不画 HUD，这一轮提示词也不带状态和判定。
+     * 已经结算、还没叙述的判定留着，再打开仍可以讲一次。
+     * 结算没完成时再点一次直接丢掉。
+     */
+    fun play(action: PlayAction) {
+        if (conversationId == 0L || _state.value.sending || _state.value.settling) return
+        if (action is PlayAction.SetEnabled) {
+            val enabled = action.enabled
+            if (_state.value.playEnabled != enabled) {
+                viewModelScope.launch {
+                    try {
+                        runner.host.chat.setPlayEnabled(conversationId, enabled)
+                        refreshMemories()
+                        _state.update { it.copy(playNotice = null) }
+                    } catch (error: IllegalStateException) {
+                        _state.update { it.copy(error = error.message) }
+                    } catch (error: SQLException) {
+                        _state.update { it.copy(error = error.message) }
+                    }
+                }
+            }
+        } else {
+            val seed = conversationId xor _state.value.messages.size.toLong()
+            val now = System.currentTimeMillis()
+            val notice =
+                if (action is PlayAction.Write) {
+                    PlayCopy.wrote(action.path, action.value)
+                } else {
+                    PlayCopy.SETTLED
+                }
+            _state.update { it.copy(settling = true, error = null, playNotice = null) }
+            viewModelScope.launch {
+                try {
+                    val error =
+                        PlayActions.run(
+                            store = runner.host.play,
+                            conversationId = conversationId,
+                            action = action,
+                            seed = seed,
+                            now = now,
+                        )
+                    refreshMemories()
+                    if (error != null) {
+                        _state.update { it.copy(error = error) }
+                    } else {
+                        _state.update { it.copy(playNotice = notice) }
+                    }
+                } catch (error: IllegalStateException) {
+                    _state.update { it.copy(error = error.message) }
+                } catch (error: SQLException) {
+                    _state.update { it.copy(error = error.message) }
+                } finally {
+                    _state.update { it.copy(settling = false) }
+                }
+            }
+        }
     }
 
     /** 锁定之后，抽取不能把这条作废。再点一次解开。 */
@@ -144,7 +226,18 @@ class ChatViewModel(
 
     private suspend fun refreshMemories() {
         val memories = runner.host.memories.listVisible(conversationId)
-        _state.update { it.copy(memories = memories) }
+        val conversation = runner.host.chat.conversation(conversationId)
+        val cells = runner.host.play.cells(conversationId)
+        val check = runner.host.play.latestCheck(conversationId)
+        _state.update {
+            it.copy(
+                memories = memories,
+                playEnabled = conversation?.playEnabled == true,
+                playRows = PlaySheet.rows(cells),
+                checkText = check?.let(PlayCopy::checkLine),
+                checkPending = check?.pendingPrompt == true,
+            )
+        }
     }
 
     private suspend fun openTrace() {

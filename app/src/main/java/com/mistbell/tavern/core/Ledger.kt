@@ -54,6 +54,9 @@ object Ledgers {
     /** 事实的来源消息不在活跃路径上。 */
     const val INACTIVE = "inactive_branch"
 
+    /** 状态只给玩家看，不进模型上下文。 */
+    const val PLAYER_ONLY = "player_only"
+
     fun of(
         phase: Phase,
         promptDigest: String,

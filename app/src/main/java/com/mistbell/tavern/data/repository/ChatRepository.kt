@@ -89,4 +89,10 @@ class ChatRepository(
     ) = messageDao.updateContent(id, content, traceJson)
 
     suspend fun deleteConversation(id: Long) = conversationDao.deleteById(id)
+
+    /** 只改玩法开关。整行替换会把叶节点和记忆开关一起抹掉。 */
+    suspend fun setPlayEnabled(
+        id: Long,
+        enabled: Boolean,
+    ) = conversationDao.setPlayEnabled(id, enabled)
 }

@@ -6,7 +6,9 @@ import com.mistbell.tavern.capability.HistoryContributor
 import com.mistbell.tavern.capability.HistoryLine
 import com.mistbell.tavern.capability.MemoryContributor
 import com.mistbell.tavern.capability.MemoryPrompt
+import com.mistbell.tavern.capability.PlayPrompt
 import com.mistbell.tavern.capability.PromptTuning
+import com.mistbell.tavern.capability.StateContributor
 import com.mistbell.tavern.capability.WorldBookContributor
 import com.mistbell.tavern.core.Adjudicator
 import com.mistbell.tavern.core.Contribution
@@ -36,13 +38,15 @@ data class PromptRequest(
     val contextTokens: Int = ProviderEntity.DEFAULT_CONTEXT_TOKENS,
     /** 关掉时不注入记忆，装配结果与没有记忆的版本逐段相同。 */
     val memory: MemoryPrompt = MemoryPrompt(),
+    /** 还没结算过时留空，不改变其余段。 */
+    val play: PlayPrompt = PlayPrompt(),
 )
 
 /**
  * 装配一次对话的提示词，并记录注入溯源。
  *
  * 席位顺序：世界书（角色定义前）→ 角色设定 → 世界书（角色定义后）→ 系统提示 →
- * 对话示例 → 已知事实 / 早先原句 → 历史消息 → 后置指令 → 选项格式 → 本轮输入。
+ * 对话示例 → 当前状态 / 判定 → 已知事实 / 早先原句 → 历史消息 → 后置指令 → 选项格式 → 本轮输入。
  * 没有记忆时，记忆那一席是空的，开和关的两份装配在其余段上相同。
  */
 object PromptBuilder {
@@ -52,6 +56,7 @@ object PromptBuilder {
             CardContributor.contribute(input) +
                 WorldBookContributor.contribute(input) +
                 HistoryContributor.contribute(input) +
+                StateContributor.contribute(input) +
                 MemoryContributor.contribute(input)
         return render(Adjudicator.order(contributions))
     }
@@ -64,6 +69,7 @@ object PromptBuilder {
             macros = request.macros,
             worldBook = request.worldBook,
             tuning = PromptTuning(request.contextTokens, request.memory),
+            play = request.play,
         )
     }
 

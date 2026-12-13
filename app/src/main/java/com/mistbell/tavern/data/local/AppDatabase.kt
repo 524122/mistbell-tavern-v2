@@ -10,6 +10,7 @@ import com.mistbell.tavern.data.local.dao.ConversationDao
 import com.mistbell.tavern.data.local.dao.LedgerDao
 import com.mistbell.tavern.data.local.dao.MemoryDao
 import com.mistbell.tavern.data.local.dao.MessageDao
+import com.mistbell.tavern.data.local.dao.PlayDao
 import com.mistbell.tavern.data.local.dao.ProviderDao
 import com.mistbell.tavern.data.local.dao.SettingsDao
 import com.mistbell.tavern.data.local.dao.WorldBookDao
@@ -19,6 +20,7 @@ import com.mistbell.tavern.data.local.entity.ConversationEntity
 import com.mistbell.tavern.data.local.entity.LedgerEntity
 import com.mistbell.tavern.data.local.entity.MemoryEntity
 import com.mistbell.tavern.data.local.entity.MessageEntity
+import com.mistbell.tavern.data.local.entity.PlayEntryEntity
 import com.mistbell.tavern.data.local.entity.ProviderEntity
 import com.mistbell.tavern.data.local.entity.SettingEntity
 import com.mistbell.tavern.data.local.entity.WorldBookEntity
@@ -41,8 +43,9 @@ import com.mistbell.tavern.data.local.entity.WorldBookEntity
         LedgerEntity::class,
         BindingEntity::class,
         MemoryEntity::class,
+        PlayEntryEntity::class,
     ],
-    version = 5,
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -64,6 +67,8 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun memoryDao(): MemoryDao
 
+    abstract fun playDao(): PlayDao
+
     companion object {
         const val NAME = "mistbell.db"
 
@@ -80,6 +85,9 @@ abstract class AppDatabase : RoomDatabase() {
                     Migrations.MIGRATION_2_3,
                     Migrations.MIGRATION_3_4,
                     Migrations.MIGRATION_4_5,
+                    Migrations.MIGRATION_5_6,
+                    Migrations.MIGRATION_6_7,
+                    Migrations.MIGRATION_7_8,
                 )
                 .build()
     }

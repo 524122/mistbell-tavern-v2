@@ -64,4 +64,6 @@ data class AssemblyInput(
     val macros: MacroContext,
     val worldBook: WorldBook?,
     val tuning: PromptTuning,
+    /** 还没结算过的会话留空，提示词与没有玩法状态时逐段相同。 */
+    val play: PlayPrompt = PlayPrompt(),
 )

@@ -1,5 +1,8 @@
 package com.mistbell.tavern.host
 
+import com.mistbell.tavern.capability.BuiltInPlay
+import com.mistbell.tavern.capability.StateCell
+import com.mistbell.tavern.capability.StoredCheck
 import com.mistbell.tavern.data.interop.CharacterCard
 import com.mistbell.tavern.data.interop.WorldBook
 import com.mistbell.tavern.data.interop.WorldBookEntry
@@ -20,6 +23,10 @@ import com.mistbell.tavern.data.local.entity.MessageEntity
 import com.mistbell.tavern.data.local.entity.ProviderEntity
 import com.mistbell.tavern.data.local.entity.SettingEntity
 import com.mistbell.tavern.data.local.entity.WorldBookEntity
+import com.mistbell.tavern.data.play.CellWrite
+import com.mistbell.tavern.data.play.CheckWrite
+import com.mistbell.tavern.data.play.EmptyPlayStore
+import com.mistbell.tavern.data.play.PlayStore
 import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.LedgerRepository
@@ -31,19 +38,29 @@ import com.mistbell.tavern.data.secure.SecretStore
 import com.mistbell.tavern.data.story.StoryOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.Pipe
+import okio.buffer
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -110,6 +127,164 @@ class TurnRunnerMemoryTest {
             }
         }
 
+    @Test
+    fun pendingCheckIsNarratedOnceAndStaysOnTheHud() =
+        runTest {
+            server.enqueue(sse("好。"))
+            server.enqueue(sse("又好。"))
+            val play = NarratedPlayStore()
+            play.addPending(VIGOR_LINE)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val runner = TurnRunner(host(false, hooks = PlayHooks(play)), scope) { CLOCK }
+                assertNull(runner.send(request(), onPartial = {}).error)
+                val first = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(first)
+                assertTrue(contents(first!!.body.readUtf8()).contains(VIGOR_LINE))
+                assertNull(play.pendingCheck(CONVERSATION))
+                assertEquals(VIGOR_LINE, play.latestCheck(CONVERSATION)?.changes)
+
+                assertNull(runner.send(request(), onPartial = {}).error)
+                val second = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(second)
+                assertFalse(contents(second!!.body.readUtf8()).contains(VIGOR_LINE))
+                assertEquals(VIGOR_LINE, play.latestCheck(CONVERSATION)?.changes)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun failedSendKeepsTheCheckUntilATurnPersists() =
+        runTest {
+            server.enqueue(MockResponse().setResponseCode(HTTP_UNAVAILABLE).setBody("down"))
+            server.enqueue(sse("好。"))
+            val play = NarratedPlayStore()
+            play.addPending(VIGOR_LINE)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val runner = TurnRunner(host(false, hooks = PlayHooks(play)), scope) { CLOCK }
+                assertNotNull(runner.send(request(), onPartial = {}).error)
+                val first = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(first)
+                assertTrue(contents(first!!.body.readUtf8()).contains(VIGOR_LINE))
+                assertEquals(VIGOR_LINE, play.pendingCheck(CONVERSATION)?.changes)
+
+                assertNull(runner.send(request(), onPartial = {}).error)
+                val second = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(second)
+                assertTrue(contents(second!!.body.readUtf8()).contains(VIGOR_LINE))
+                assertNull(play.pendingCheck(CONVERSATION))
+                assertEquals(VIGOR_LINE, play.latestCheck(CONVERSATION)?.changes)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun stoppedPartialDoesNotConsumeThePendingCheck() =
+        runTest {
+            server.enqueue(sse("好。"))
+            val play = NarratedPlayStore()
+            play.addPending(VIGOR_LINE)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val runner =
+                    TurnRunner(
+                        host(false, hooks = PlayHooks(play, openPartial = PARTIAL)),
+                        scope,
+                    ) { CLOCK }
+                val job =
+                    launch {
+                        val running = coroutineContext[Job] ?: error("no job")
+                        runner.send(request(), onPartial = { running.cancel() })
+                    }
+                job.join()
+                assertTrue(job.isCancelled)
+                assertEquals(VIGOR_LINE, play.pendingCheck(CONVERSATION)?.changes)
+                val messages = runner.host.chat.listMessages(CONVERSATION)
+                assertEquals(PARTIAL, messages.last { it.role == ASSISTANT }.content)
+                assertNull(runner.send(request(), onPartial = {}).error)
+                val again = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(again)
+                assertTrue(contents(again!!.body.readUtf8()).contains(VIGOR_LINE))
+                assertNull(play.pendingCheck(CONVERSATION))
+                assertEquals(VIGOR_LINE, play.latestCheck(CONVERSATION)?.changes)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun closedPlayLeavesThePendingCheckOutOfThePrompt() =
+        runTest {
+            server.enqueue(sse("好。"))
+            val play = NarratedPlayStore()
+            play.addPending(VIGOR_LINE)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val runner =
+                    TurnRunner(
+                        host(false, hooks = PlayHooks(play, playEnabled = false)),
+                        scope,
+                    ) { CLOCK }
+                assertNull(runner.send(request(), onPartial = {}).error)
+                val sent = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(sent)
+                val text = contents(sent!!.body.readUtf8())
+                assertFalse(text.contains(VIGOR_LINE))
+                assertFalse(text.contains(STORED_VIGOR))
+                assertEquals(VIGOR_LINE, play.pendingCheck(CONVERSATION)?.changes)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun laterCheckIsNotClearedByTheTurnThatNarratedTheEarlierOne() =
+        runTest {
+            server.enqueue(sse("好。"))
+            server.enqueue(sse("又好。"))
+            val play = NarratedPlayStore()
+            play.addPending(VIGOR_LINE)
+            var added = false
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val runner =
+                    TurnRunner(
+                        host(
+                            false,
+                            hooks =
+                                PlayHooks(play) {
+                                    if (!added) {
+                                        added = true
+                                        play.addPending(LATER_LINE)
+                                    }
+                                },
+                        ),
+                        scope,
+                    ) { CLOCK }
+                assertNull(runner.send(request(), onPartial = {}).error)
+                val first = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(first)
+                val firstText = contents(first!!.body.readUtf8())
+                assertTrue(firstText.contains(VIGOR_LINE))
+                assertFalse(firstText.contains(LATER_LINE))
+                assertEquals(LATER_LINE, play.pendingCheck(CONVERSATION)?.changes)
+
+                assertNull(runner.send(request(), onPartial = {}).error)
+                val second = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(second)
+                val secondText = contents(second!!.body.readUtf8())
+                assertTrue(secondText.contains(LATER_LINE))
+                assertFalse(secondText.contains(VIGOR_LINE))
+                assertNull(play.pendingCheck(CONVERSATION))
+                assertEquals(LATER_LINE, play.latestCheck(CONVERSATION)?.changes)
+            } finally {
+                scope.cancel()
+            }
+        }
+
     private suspend fun exercise(memoryEnabled: Boolean?) {
         server.enqueue(sse("好。"))
         if (memoryEnabled == true) server.enqueue(sse("好。"))
@@ -153,6 +328,7 @@ class TurnRunnerMemoryTest {
         messages: List<MessageEntity> = seed(),
         leafId: Long? = THIRD,
         insertedFacts: MutableList<MemoryEntity> = mutableListOf(),
+        hooks: PlayHooks = PlayHooks(),
     ): TurnHost {
         val conversation =
             ConversationEntity(
@@ -162,6 +338,7 @@ class TurnRunnerMemoryTest {
                 updatedAt = CLOCK,
                 activeLeafMessageId = leafId,
                 memoryEnabled = memoryEnabled,
+                playEnabled = hooks.playEnabled,
             )
         val provider =
             ProviderEntity(
@@ -182,10 +359,29 @@ class TurnRunnerMemoryTest {
             httpClient =
                 OkHttpClient
                     .Builder()
-                    .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .addInterceptor { chain ->
+                        hooks.onRequest()
+                        val partial = hooks.openPartial
+                        if (partial != null && !hooks.partialOpened) {
+                            hooks.partialOpened = true
+                            openEndedPartial(chain.request(), partial)
+                        } else {
+                            chain.proceed(chain.request())
+                        }
+                    }.connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
                     .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
                     .build(),
+            play = hooks.play,
         )
+    }
+
+    private class PlayHooks(
+        val play: PlayStore = EmptyPlayStore,
+        val openPartial: String? = null,
+        val playEnabled: Boolean = play !is EmptyPlayStore,
+        val onRequest: () -> Unit = {},
+    ) {
+        var partialOpened: Boolean = false
     }
 
     private fun seed(): List<MessageEntity> {
@@ -244,6 +440,97 @@ class TurnRunnerMemoryTest {
             .setBody("data: $event\n\ndata: [DONE]\n\n")
     }
 
+    /**
+     * 只给一段、不发结束标记，读取停在下一段。
+     * 假服务器的节流会连请求体一起拖住，请求还没读完就超时，测不到停止。
+     */
+    private fun openEndedPartial(
+        request: Request,
+        content: String,
+    ): Response {
+        val pipe = Pipe(PIPE_BYTES)
+        val sink = pipe.sink.buffer()
+        val event = """{"choices":[{"delta":{"content":"$content"}}]}"""
+        sink.writeUtf8("data: $event\n\n")
+        sink.flush()
+        val source = pipe.source.buffer()
+        val type = "text/event-stream".toMediaType()
+        return Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(HTTP_OK)
+            .message("OK")
+            .body(
+                object : ResponseBody() {
+                    override fun contentType() = type
+
+                    override fun contentLength() = UNKNOWN_LENGTH
+
+                    override fun source() = source
+                },
+            ).build()
+    }
+
+    private class NarratedPlayStore : PlayStore {
+        private val checks = mutableListOf<StoredCheck>()
+        private var nextId = 1L
+        private val lock = Any()
+
+        fun addPending(changes: String) {
+            synchronized(lock) {
+                checks +=
+                    StoredCheck(
+                        roll = ROLL,
+                        difficulty = BuiltInPlay.DIFFICULTY,
+                        modifier = MODIFIER,
+                        success = false,
+                        changes = changes,
+                        id = nextId,
+                        pendingPrompt = true,
+                    )
+                nextId += 1
+            }
+        }
+
+        override suspend fun <T> transact(block: suspend PlayStore.() -> T): T = block()
+
+        override suspend fun cells(conversationId: Long): List<StateCell> {
+            return listOf(StateCell(BuiltInPlay.VIGOR, VIGOR))
+        }
+
+        override suspend fun latestCheck(conversationId: Long): StoredCheck? {
+            return synchronized(lock) { checks.lastOrNull() }
+        }
+
+        override suspend fun pendingCheck(conversationId: Long): StoredCheck? {
+            return synchronized(lock) { checks.lastOrNull { it.pendingPrompt } }
+        }
+
+        override suspend fun saveCell(write: CellWrite) = Unit
+
+        override suspend fun saveCheck(write: CheckWrite) = Unit
+
+        override suspend fun acknowledgePrompt(
+            conversationId: Long,
+            checkId: Long,
+        ) {
+            synchronized(lock) {
+                for (index in checks.indices) {
+                    val current = checks[index]
+                    if (current.id <= checkId && current.pendingPrompt) {
+                        checks[index] = current.copy(pendingPrompt = false)
+                    }
+                }
+            }
+        }
+
+        private companion object {
+            const val ROLL = 4
+            const val MODIFIER = 8
+            const val VIGOR = "70"
+        }
+    }
+
     private class FakeConversationDao(private var conversation: ConversationEntity) : ConversationDao {
         override fun observeByCharacter(characterId: Long): Flow<List<ConversationEntity>> = emptyFlow()
 
@@ -263,6 +550,15 @@ class TurnRunnerMemoryTest {
         ) {
             if (conversation.id == id) {
                 conversation = conversation.copy(activeLeafMessageId = leafId, updatedAt = updatedAt)
+            }
+        }
+
+        override suspend fun setPlayEnabled(
+            id: Long,
+            enabled: Boolean,
+        ) {
+            if (conversation.id == id) {
+                conversation = conversation.copy(playEnabled = enabled)
             }
         }
 
@@ -401,7 +697,16 @@ class TurnRunnerMemoryTest {
         const val STAY = "人留了下来。"
         const val OFF_PATH = "弃支去了码头"
         const val API_KEY = "sk-test"
+        const val ASSISTANT = "assistant"
+        const val PARTIAL = "半截"
+        const val VIGOR_LINE = "体力 80 改为 70。"
+        const val STORED_VIGOR = "体力 70"
+        const val LATER_LINE = "体力 70 改为 60。"
+        const val HTTP_UNAVAILABLE = 500
         const val TIMEOUT_SECONDS = 2L
+        const val HTTP_OK = 200
+        const val PIPE_BYTES = 1024L
+        const val UNKNOWN_LENGTH = -1L
         const val PRESENT_WAIT_MS = 5000L
         const val ABSENT_WAIT_MS = 1000L
     }

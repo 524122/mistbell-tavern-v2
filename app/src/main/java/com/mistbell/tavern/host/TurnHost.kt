@@ -1,5 +1,7 @@
 package com.mistbell.tavern.host
 
+import com.mistbell.tavern.data.play.EmptyPlayStore
+import com.mistbell.tavern.data.play.PlayStore
 import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.LedgerRepository
@@ -24,4 +26,5 @@ data class TurnHost(
     val bindings: BindingRepository,
     val ledgers: LedgerRepository,
     val httpClient: OkHttpClient,
+    val play: PlayStore = EmptyPlayStore,
 )
