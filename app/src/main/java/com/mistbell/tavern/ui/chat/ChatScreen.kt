@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -81,7 +82,6 @@ fun ChatScreen(
     var showTrace by remember { mutableStateOf(false) }
     var showMemory by remember { mutableStateOf(false) }
     LaunchedEffect(characterId) { viewModel.load(characterId) }
-    HideKeyboardOnBack()
 
     Scaffold(
         topBar = {
@@ -377,6 +377,8 @@ private fun InputBar(
     state: ChatUiState,
     viewModel: ChatViewModel,
 ) {
+    var focused by remember { mutableStateOf(false) }
+    HideKeyboardOnBack(focused)
     Row(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -385,7 +387,7 @@ private fun InputBar(
         OutlinedTextField(
             value = state.input,
             onValueChange = viewModel::onInputChange,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
             placeholder = { Text("说点什么") },
             maxLines = 4,
         )

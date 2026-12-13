@@ -9,26 +9,41 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 
 /**
- * 系统返回要不要先收起键盘。
+ * 系统返回和高度预算对键盘的看法不一样。
  *
- * 键盘还占着下半屏时，按一次返回不该直接离开聊天。先收起键盘，再按一次才回去。
+ * 浮动键盘不占底部高度，但输入框有焦点时它仍在。返回按「还在不在」拦截。
+ * 预算只看底部被顶起来多少：高度是 0 就不该把消息区再挤矮。
+ * 第一次返回先收起键盘，第二次才离开聊天。
  */
 object ChatBack {
-    fun hidesKeyboard(imeVisible: Boolean): Boolean = imeVisible
+    fun hidesKeyboard(keyboardVisible: Boolean): Boolean = keyboardVisible
+
+    fun occupiesBottom(bottomPx: Int): Boolean = bottomPx > 0
+
+    /** 清掉焦点，再让输入法自己藏起来。 */
+    fun dismiss(
+        clearFocus: () -> Unit,
+        hideKeyboard: () -> Unit,
+    ) {
+        clearFocus()
+        hideKeyboard()
+    }
 }
 
-/** 这一刻键盘是不是盖着屏幕。预算和返回都用同一个判断。 */
+/** 键盘把底部顶起来多少。浮动键盘这里是 0，只给高度预算用。 */
 @Composable
-internal fun keyboardOpen(): Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+internal fun keyboardOpen(): Boolean = ChatBack.occupiesBottom(WindowInsets.ime.getBottom(LocalDensity.current))
 
-/** 键盘开着时吃掉这一次系统返回，清掉焦点并把键盘收起来。 */
+/**
+ * 输入框有焦点，或键盘占着底部，都算键盘还在。
+ * 浮动键盘不报底部高度，只能靠焦点判断。
+ */
 @Composable
-internal fun HideKeyboardOnBack() {
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+internal fun HideKeyboardOnBack(inputFocused: Boolean) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    BackHandler(enabled = ChatBack.hidesKeyboard(imeVisible)) {
-        focusManager.clearFocus()
-        keyboard?.hide()
+    val visible = inputFocused || keyboardOpen()
+    BackHandler(enabled = ChatBack.hidesKeyboard(visible)) {
+        ChatBack.dismiss(focusManager::clearFocus) { keyboard?.hide() }
     }
 }
