@@ -141,6 +141,19 @@ class ChatViewModelPlayTest {
             assertEquals("算了，换一句", viewModel.state.value.input)
         }
 
+    /** 玩法存储抛出运行时异常：要变成一条错误，不能把应用带崩。 */
+    @Test
+    fun aRuntimeFailureInThePlayStoreBecomesAnError() =
+        runTest {
+            val viewModel = viewModel(ThrowingPlayStore())
+            viewModel.load(CHARACTER)
+
+            viewModel.play(PlayAction.Probe)
+
+            assertFalse(viewModel.state.value.settling)
+            assertNotNull(viewModel.state.value.error)
+        }
+
     /**
      * providerGate 卡在选提供商这一步：这轮还在等的时候，界面上的草稿可以被改。
      */
@@ -205,6 +218,28 @@ class ChatViewModelPlayTest {
         override suspend fun saveCheck(write: CheckWrite) {
             check = write.check.copy(id = CHECK_ID, pendingPrompt = true)
         }
+
+        override suspend fun acknowledgePrompt(
+            conversationId: Long,
+            checkId: Long,
+        ) = Unit
+    }
+
+    /** 存储不支持这个动作：抛一个不是数据库异常的错误。 */
+    private class ThrowingPlayStore : PlayStore {
+        override suspend fun <T> transact(block: suspend PlayStore.() -> T): T {
+            throw UnsupportedOperationException("这个存储不支持结算")
+        }
+
+        override suspend fun cells(conversationId: Long): List<StateCell> = emptyList()
+
+        override suspend fun latestCheck(conversationId: Long): StoredCheck? = null
+
+        override suspend fun pendingCheck(conversationId: Long): StoredCheck? = null
+
+        override suspend fun saveCell(write: CellWrite) = Unit
+
+        override suspend fun saveCheck(write: CheckWrite) = Unit
 
         override suspend fun acknowledgePrompt(
             conversationId: Long,
