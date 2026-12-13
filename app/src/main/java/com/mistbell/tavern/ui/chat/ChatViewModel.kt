@@ -105,7 +105,7 @@ class ChatViewModel(
                 val outcome =
                     try {
                         runner.send(request, onExtracted = { refreshMemories() }) { partial ->
-                            _state.update { it.copy(streamingText = StoryOptions.parse(partial).prose) }
+                            _state.update { it.copy(streamingText = StoryOptions.preview(partial)) }
                         }
                     } catch (error: CancellationException) {
                         _state.update { it.copy(streamingText = "", sending = false) }

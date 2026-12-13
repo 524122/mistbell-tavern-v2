@@ -33,13 +33,42 @@ class StoryOptionsTest {
     }
 
     @Test
-    fun brokenBlockDropsTheChoicesAndKeepsTheProse() {
-        val parsed = StoryOptions.parse(PROSE + "\n" + StoryOptions.OPEN + "\n- 只有一条\n```")
+    fun brokenBlockKeepsTheWholeReply() {
+        val reply = PROSE + "\n" + StoryOptions.OPEN + "\n- 只有一条\n```"
+        val parsed = StoryOptions.parse(reply)
 
-        assertEquals(PROSE, parsed.prose)
+        assertEquals(reply, parsed.prose)
         assertTrue(parsed.attempted)
         assertFalse(parsed.parsed)
         assertTrue(parsed.choices.isEmpty())
+    }
+
+    @Test
+    fun markerMentionedInsideTheProseIsNotABlock() {
+        val reply = "他提醒我别写 " + StoryOptions.OPEN + " 这种标记。"
+        val parsed = StoryOptions.parse(reply)
+
+        assertEquals(reply, parsed.prose)
+        assertFalse(parsed.attempted)
+        assertTrue(parsed.choices.isEmpty())
+    }
+
+    @Test
+    fun textAfterTheBlockStaysInTheProse() {
+        val reply = PROSE + "\n" + block(listOf("去柜台问价", "先离开")) + "\n还有一句"
+        val parsed = StoryOptions.parse(reply)
+
+        assertEquals(reply, parsed.prose)
+        assertTrue(parsed.attempted)
+        assertFalse(parsed.parsed)
+    }
+
+    @Test
+    fun streamingPreviewHidesTheHalfWrittenBlock() {
+        val half = PROSE + "\n" + StoryOptions.OPEN + "\n- 去柜台问价"
+
+        assertEquals(PROSE, StoryOptions.preview(half))
+        assertEquals(PROSE, StoryOptions.preview(PROSE))
     }
 
     @Test
