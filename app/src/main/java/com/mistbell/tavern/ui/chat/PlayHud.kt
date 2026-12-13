@@ -1,5 +1,6 @@
 package com.mistbell.tavern.ui.chat
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,6 +72,9 @@ fun PlayHud(
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
             )
+            // 主动作放在收起状态也能点到的地方：原先它排在可滚动区域的最下面，
+            // 展开后要在状态行里翻两次才看得到。
+            TextButton(onClick = onProbe, enabled = state.enabled) { Text(BuiltInPlay.CHECK_NAME) }
             TextButton(onClick = { expanded = !expanded }) {
                 Text(if (expanded) "收起" else "展开")
             }
@@ -80,7 +84,7 @@ fun PlayHud(
             CheckLine(state.checkText)
         }
         if (expanded) {
-            PlayBody(state, onWrite, onProbe)
+            PlayBody(state, onWrite)
         }
     }
 }
@@ -95,7 +99,6 @@ private fun CheckLine(checkText: String?) {
 private fun PlayBody(
     state: PlayHudState,
     onWrite: (String, String) -> Unit,
-    onProbe: () -> Unit,
 ) {
     Column(
         modifier =
@@ -105,11 +108,10 @@ private fun PlayBody(
                 .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Text(PlayCopy.PROBE, style = MaterialTheme.typography.bodySmall)
         state.rows.filter { !it.retired }.forEach { row ->
             PlayRowBlock(row, state.enabled, onWrite)
         }
-        Button(onClick = onProbe, enabled = state.enabled) { Text(BuiltInPlay.CHECK_NAME) }
-        Text(PlayCopy.PROBE, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -185,7 +187,11 @@ private fun EnumWriter(
     enabled: Boolean,
     onWrite: (String, String) -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // 成员多或字号大时一行放不下：横着滚，别把后面的按钮挤成看不清的一条。
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         row.members.forEach { member ->
             ChoiceButton(
                 label = BuiltInPlay.choiceLabel(member),
@@ -204,7 +210,10 @@ private fun SetWriter(
     onWrite: (String, String) -> Unit,
 ) {
     val selected = row.value.split(',').filter { it.isNotEmpty() }.toSet()
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         row.members.forEach { member ->
             val on = member in selected
             val next = if (on) selected - member else selected + member
