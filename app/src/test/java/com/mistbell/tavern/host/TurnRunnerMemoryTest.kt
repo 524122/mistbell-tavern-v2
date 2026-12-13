@@ -310,6 +310,30 @@ class TurnRunnerMemoryTest {
             }
         }
 
+    /** 回复只有一个半截占位符：清洗之后没有正文，不留空白气泡。 */
+    @Test
+    fun aStoppedReplyThatIsOnlyAPartialPlaceholderLeavesNoEmptyBubble() =
+        runTest {
+            server.enqueue(sse("[[check:1"))
+            val play = NarratedPlayStore()
+            play.addPending(VIGOR_LINE)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val runner = TurnRunner(host(false, hooks = PlayHooks(play)), scope) { CLOCK }
+                val job =
+                    launch {
+                        val running = coroutineContext[Job] ?: error("no job")
+                        runner.send(request(), onPartial = { running.cancel() })
+                    }
+                job.join()
+                val messages = runner.host.chat.listMessages(CONVERSATION)
+                assertEquals(seed().size + 1, messages.size)
+                assertTrue(messages.none { it.role == ASSISTANT && it.content.isBlank() })
+            } finally {
+                scope.cancel()
+            }
+        }
+
     /** 首段还没到就失败：只留用户那句话，不落一条空白回复。 */
     @Test
     fun networkFailureWithoutTextDoesNotLeaveAnEmptyReply() =
@@ -344,6 +368,99 @@ class TurnRunnerMemoryTest {
                 assertNotNull(outcome.error)
                 val messages = runner.host.chat.listMessages(CONVERSATION)
                 assertEquals(PARTIAL, messages.last { it.role == ASSISTANT }.content)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    /** 保存自己失败（库写不进去）不能把异常抛给界面：这一轮按失败收尾，用户那句话算落库了。 */
+    @Test
+    fun aFailingSaveDoesNotEscapeTheRunner() =
+        runTest {
+            server.enqueue(sse("好。"))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val hooks = PlayHooks(onMessageDao = { it.failInsertRole = ASSISTANT })
+                val runner = TurnRunner(host(false, hooks = hooks), scope) { CLOCK }
+                val outcome = runner.send(request(), onPartial = {})
+                assertNotNull(outcome.error)
+                assertTrue(outcome.userSaved)
+                assertNull(outcome.trace)
+                assertEquals(seed().size + 1, runner.host.chat.listMessages(CONVERSATION).size)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    /** 溯源回读失败：这一轮已经发出去了，按「已落库」收尾，不能抛异常。 */
+    @Test
+    fun aFailingTraceReadDoesNotEscapeTheRunner() =
+        runTest {
+            server.enqueue(sse("好。"))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                // 装配读一次历史，结束时回读一次：让第二次抛异常。
+                var dao: FakeMessageDao? = null
+                val hooks =
+                    PlayHooks(
+                        onMessageDao = {
+                            dao = it
+                            it.failReadOnCall = 2
+                        },
+                    )
+                val runner = TurnRunner(host(false, hooks = hooks), scope) { CLOCK }
+                val outcome = runner.send(request(), onPartial = {})
+                assertNotNull(outcome.error)
+                assertTrue(outcome.userSaved)
+                assertNull(outcome.trace)
+                dao?.failReadOnCall = 0
+                assertEquals(seed().size + 2, runner.host.chat.listMessages(CONVERSATION).size)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    /** 异常自己没带消息时不能报成「还没有配置模型提供商」。 */
+    @Test
+    fun aFailureWithoutAMessageIsNotReportedAsAMissingProvider() =
+        runTest {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val hooks = PlayHooks(onMessageDao = { it.failReadOnCall = 1 })
+                val runner = TurnRunner(host(false, hooks = hooks), scope) { CLOCK }
+                val outcome = runner.send(request(), onPartial = {})
+                assertNotNull(outcome.error)
+                assertFalse(outcome.error!!.contains("提供商"))
+                assertFalse(outcome.userSaved)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    /** 半截回复里已经写完的占位符：落库的是结果句，判定算叙述过，不能下一轮再讲一遍。 */
+    @Test
+    fun aStoppedReplyWithAFinishedPlaceholderConsumesTheCheck() =
+        runTest {
+            val play = NarratedPlayStore()
+            play.addPending(VIGOR_LINE)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val runner =
+                    TurnRunner(
+                        host(false, hooks = PlayHooks(play, openPartial = PARTIAL + FIRST_TOKEN)),
+                        scope,
+                    ) { CLOCK }
+                val job =
+                    launch {
+                        val running = coroutineContext[Job] ?: error("no job")
+                        runner.send(request(), onPartial = { running.cancel() })
+                    }
+                job.join()
+                assertTrue(job.isCancelled)
+                val stored = runner.host.chat.listMessages(CONVERSATION).last { it.role == ASSISTANT }.content
+                assertFalse(stored.contains(TOKEN_OPEN))
+                assertTrue(stored.contains(VIGOR_LINE))
+                assertNull(play.pendingCheck(CONVERSATION))
             } finally {
                 scope.cancel()
             }
@@ -394,6 +511,8 @@ class TurnRunnerMemoryTest {
         insertedFacts: MutableList<MemoryEntity> = mutableListOf(),
         hooks: PlayHooks = PlayHooks(),
     ): TurnHost {
+        val messageDao = FakeMessageDao(messages)
+        hooks.onMessageDao?.invoke(messageDao)
         val conversation =
             ConversationEntity(
                 id = CONVERSATION,
@@ -413,7 +532,7 @@ class TurnRunnerMemoryTest {
                 createdAt = CLOCK,
             )
         return TurnHost(
-            chat = ChatRepository(FakeConversationDao(conversation), FakeMessageDao(messages)),
+            chat = ChatRepository(FakeConversationDao(conversation), messageDao),
             providers = ProviderRepository(FakeProviderDao(provider), FakeSecrets()),
             books = WorldBookRepository(FakeWorldBookDao(storedBook())),
             settings = SettingsRepository(FakeSettingsDao()),
@@ -448,6 +567,8 @@ class TurnRunnerMemoryTest {
         val openPartial: String? = null,
         val failAfterPartial: String? = null,
         val playEnabled: Boolean = play !is EmptyPlayStore,
+        // onRequest 必须留在最后：已有的调用用尾随 lambda 传的就是它。
+        val onMessageDao: ((FakeMessageDao) -> Unit)? = null,
         val onRequest: () -> Unit = {},
     ) {
         var partialOpened: Boolean = false
@@ -681,14 +802,25 @@ class TurnRunnerMemoryTest {
     private class FakeMessageDao(seed: List<MessageEntity>) : MessageDao {
         private val rows = seed.toMutableList()
         private var nextId = seed.maxOf { it.id } + 1
+        private var reads = 0
+
+        /** 注入故障：第几次读取抛异常，0 表示不抛。 */
+        var failReadOnCall: Int = 0
+        var readFailure: () -> Throwable = { IOException() }
+
+        /** 注入故障：插入这个角色的消息时抛异常。 */
+        var failInsertRole: String? = null
 
         override fun observeByConversation(conversationId: Long): Flow<List<MessageEntity>> = emptyFlow()
 
         override suspend fun listByConversation(conversationId: Long): List<MessageEntity> {
+            reads += 1
+            if (failReadOnCall == reads) throw readFailure()
             return rows.filter { it.conversationId == conversationId }
         }
 
         override suspend fun insert(entity: MessageEntity): Long {
+            if (entity.role == failInsertRole) error("库写不进去")
             val id = if (entity.id == 0L) nextId++ else entity.id
             rows += entity.copy(id = id)
             return id
