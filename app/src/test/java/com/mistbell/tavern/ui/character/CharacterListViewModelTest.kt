@@ -142,6 +142,89 @@ class CharacterListViewModelTest {
             assertFalse(bytes.contentEquals(StCardCodec.write(card, null)))
         }
 
+    @Test
+    fun deleteRemovesTheUnclaimedLegacyPortrait() =
+        runTest {
+            val dao = ListingDao()
+            val repository = CharacterRepository(dao)
+            val id = repository.save(character())
+            val root = File(folder.root, "avatars")
+            val store = AvatarStore(root)
+            store.write(id.toString(), byteArrayOf(1, 2, 3))
+            store.write(KEPT, byteArrayOf(9))
+            val viewModel = viewModel(repository, store)
+
+            viewModel.delete(id)
+            yield()
+
+            assertNull(repository.get(id))
+            assertFalse(File(root, "$id.png").exists())
+            assertArrayEquals(byteArrayOf(9), store.read(KEPT))
+        }
+
+    @Test
+    fun failedPortraitDeleteIsRemovedByTheNextSweep() =
+        runTest {
+            val dao = ListingDao()
+            val repository = CharacterRepository(dao)
+            val id = repository.save(character())
+            assertTrue(repository.assignPortraitKey(id, STUCK))
+            val root = File(folder.root, "avatars")
+            val store = AvatarStore(root)
+            val stuck = File(root, "$STUCK.png")
+            assertTrue(stuck.mkdirs())
+            assertTrue(File(stuck, "keep").createNewFile())
+            val viewModel = viewModel(repository, store)
+
+            viewModel.delete(id)
+            yield()
+
+            assertNull(repository.get(id))
+            assertTrue(stuck.exists())
+            assertTrue(File(stuck, "keep").delete())
+            val retained = retainedPortraitKeys(repository, store)
+            assertFalse(retained.contains(STUCK))
+            store.discardInterrupted(retained)
+            assertFalse(stuck.exists())
+        }
+
+    @Test
+    fun failedLegacyPortraitIsRemovedByTheNextSweep() =
+        runTest {
+            val dao = ListingDao()
+            val repository = CharacterRepository(dao)
+            val id = repository.save(character())
+            val root = File(folder.root, "avatars")
+            val store = AvatarStore(root)
+            val legacy = File(root, "$id.png")
+            assertTrue(legacy.mkdirs())
+            assertTrue(File(legacy, "keep").createNewFile())
+            val viewModel = viewModel(repository, store)
+
+            viewModel.delete(id)
+            yield()
+
+            assertNull(repository.get(id))
+            assertNull(repository.listPortraitKeys().firstOrNull())
+            assertTrue(legacy.exists())
+            assertTrue(File(legacy, "keep").delete())
+            store.discardInterrupted(retainedPortraitKeys(repository, store))
+            assertFalse(legacy.exists())
+        }
+
+    private fun character() =
+        CharacterEntity(
+            name = "旧",
+            cardJson = "{}",
+            createdAt = 0,
+            updatedAt = 0,
+        )
+
+    private fun viewModel(
+        repository: CharacterRepository,
+        store: AvatarStore,
+    ) = CharacterListViewModel(repository, WorldBookRepository(UnusedWorldBookDao()), store)
+
     private class ListingDao : CharacterDao {
         private val rows = mutableListOf<CharacterEntity>()
         private val listed = MutableStateFlow<List<CharacterEntity>>(emptyList())
@@ -207,5 +290,7 @@ class CharacterListViewModelTest {
     private companion object {
         const val PORTRAIT_KEY = "adopted-key"
         const val BLOCKED = "copy-blocked"
+        const val KEPT = "still-used"
+        const val STUCK = "stuck-key"
     }
 }

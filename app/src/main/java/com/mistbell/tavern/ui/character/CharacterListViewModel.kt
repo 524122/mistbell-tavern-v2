@@ -89,15 +89,31 @@ class CharacterListViewModel(
 
     fun delete(characterId: Long) {
         viewModelScope.launch {
-            // 行删掉之后就拿不到标识了。先记下再删文件，空标识表示这行本来没有图。
+            // 行删掉之后就拿不到标识了。先记下再删文件。
             val portraitKey = characterRepository.get(characterId)?.portraitKey
             characterRepository.delete(characterId)
-            avatarStore.delete(portraitKey)
+            if (removePortraits(portraitKey, characterId)) return@launch
+            // 删不掉的文件已经没有角色行，不会进下次启动的保留集合。
+            // 这里不能扫整个目录：正在导入的暂存可能还在写。
         }
     }
 
     fun clearImportError() {
         _importError.value = null
+    }
+
+    /**
+     * 认领失败时标识是空的，图还留在 `{id}.png`。
+     * 只按标识删会跳过它，确认框却说立绘会一起去掉。
+     * 返回 false 表示还有文件留在目录里，等启动清扫再删。
+     */
+    private fun removePortraits(
+        portraitKey: String?,
+        characterId: Long,
+    ): Boolean {
+        val keyed = avatarStore.delete(portraitKey)
+        if (portraitKey != null) return keyed
+        return avatarStore.delete(characterId.toString())
     }
 
     private suspend fun readAndImport(
