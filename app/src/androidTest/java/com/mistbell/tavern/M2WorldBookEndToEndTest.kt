@@ -127,7 +127,8 @@ class M2WorldBookEndToEndTest {
             chatViewModel.load(character.id)
             val conversationId = awaitConversation(chatRepository, character.id)
 
-            // 第一轮：输入同时带主键与次键，那条要被带进来；常驻条目也在；没提到的"雨"不该出现。
+            // 第一轮：输入同时带主键与次键，那条要被带进来；常驻条目也在。
+            // 开场白已经是第一句，里面有「躲雨」，所以「雨」从这一轮就命中。
             server.enqueue(sseReply("在的。"))
             chatViewModel.onInputChange("我想知道书店的规矩")
             chatViewModel.send()
@@ -136,12 +137,12 @@ class M2WorldBookEndToEndTest {
                     viewModel = chatViewModel,
                     repository = chatRepository,
                     conversationId = conversationId,
-                    expectedMessages = 2,
+                    expectedMessages = 3,
                 )
             val firstBook = bookSegmentsOf(firstTrace)
             assertTrue(firstBook.any { it.injected && it.source.contains("命中：书店") && it.text == SHOP_ENTRY })
             assertTrue(firstBook.any { it.injected && it.source.contains("常驻") && it.text == CONSTANT_ENTRY })
-            assertTrue(firstBook.none { it.text == RAIN_ENTRY })
+            assertTrue(firstBook.any { it.injected && it.source.contains("命中：雨") && it.text == RAIN_ENTRY })
             assertTrue(server.takeRequest().body.readUtf8().contains(SHOP_ENTRY))
 
             // 第二轮：换成"雨"。atDepth 位置应用不支持，要按"角色定义后"注入并在溯源里标出来。
@@ -153,7 +154,7 @@ class M2WorldBookEndToEndTest {
                     viewModel = chatViewModel,
                     repository = chatRepository,
                     conversationId = conversationId,
-                    expectedMessages = 4,
+                    expectedMessages = 5,
                 )
             val rain = secondTrace.segments.single { it.text == RAIN_ENTRY }
             assertTrue(rain.injected)

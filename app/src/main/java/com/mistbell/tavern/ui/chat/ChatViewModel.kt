@@ -251,15 +251,22 @@ class ChatViewModel(
     private suspend fun conversationOf(characterId: Long): Long {
         val existing = runner.host.chat.observeConversations(characterId).first()
         val found = existing.firstOrNull()
-        if (found != null) return found.id
         val id =
-            runner.host.chat.createConversation(
-                characterId,
-                card.name,
-                runner.host.settings.memoryEnabledByDefault(),
-            )
-        val bookId = runner.host.books.idForCharacter(characterId)
-        if (bookId != null) runner.host.bindings.bindWorldBook(id, bookId)
+            if (found != null) {
+                found.id
+            } else {
+                val created =
+                    runner.host.chat.createConversation(
+                        characterId,
+                        card.name,
+                        runner.host.settings.memoryEnabledByDefault(),
+                    )
+                val bookId = runner.host.books.idForCharacter(characterId)
+                if (bookId != null) runner.host.bindings.bindWorldBook(created, bookId)
+                created
+            }
+        // 会话 id 还没交给发送。开场白写完再返回，玩家的第一句才会接在它后面。
+        GreetingSeed.place(runner.host.chat, id, card, runner.host.settings.getUserName())
         return id
     }
 
