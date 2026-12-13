@@ -93,6 +93,10 @@ class ChatRepositoryTransactionTest {
             return rows.filter { it.conversationId == conversationId }
         }
 
+        override suspend fun anyMessageId(conversationId: Long): Long? {
+            return rows.firstOrNull { it.conversationId == conversationId }?.id
+        }
+
         override suspend fun insert(entity: MessageEntity): Long {
             val id = if (entity.id == 0L) nextId++ else entity.id
             rows += entity.copy(id = id)

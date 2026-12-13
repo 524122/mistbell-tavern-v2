@@ -11,6 +11,7 @@ import com.mistbell.tavern.data.prompt.PromptBuilder
 import com.mistbell.tavern.data.prompt.PromptRequest
 import com.mistbell.tavern.data.prompt.PromptRoles
 import com.mistbell.tavern.data.repository.ChatRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.runTest
@@ -88,19 +89,109 @@ class GreetingSeedTest {
             assertTrue(chat.listMessages(CONVERSATION).isEmpty())
         }
 
+    @Test
+    fun leafAlreadySetSkipsEveryRead() =
+        runTest {
+            val messages = Messages()
+            val chat = ChatRepository(Conversations(), messages)
+            chat.appendMessage(CONVERSATION, MessageRole.USER, "在吗", createdAt = NOW)
+            chat.appendMessage(CONVERSATION, MessageRole.ASSISTANT, "在。", createdAt = NOW)
+            messages.fullReads = 0
+            messages.probes = 0
+            val card = CharacterCard(name = "林岚", firstMessage = "「要买书，还是躲雨？」")
+
+            assertNull(GreetingSeed.place(chat, CONVERSATION, card, USER, alreadyStarted = true))
+
+            assertEquals(0, messages.fullReads)
+            assertEquals(0, messages.probes)
+            assertEquals(listOf("在吗", "在。"), messages.rows.map { it.content })
+        }
+
+    @Test
+    fun existingMessagesUseAnIdProbe() =
+        runTest {
+            val messages = Messages()
+            val chat = ChatRepository(Conversations(), messages)
+            chat.appendMessage(CONVERSATION, MessageRole.USER, "在吗", createdAt = NOW)
+            chat.appendMessage(CONVERSATION, MessageRole.ASSISTANT, "在。", createdAt = NOW)
+            messages.fullReads = 0
+            messages.probes = 0
+            val card = CharacterCard(name = "林岚", firstMessage = "「要买书，还是躲雨？」")
+
+            assertNull(GreetingSeed.place(chat, CONVERSATION, card, USER))
+
+            assertEquals(0, messages.fullReads)
+            assertEquals(1, messages.probes)
+            assertEquals(listOf("在吗", "在。"), messages.rows.map { it.content })
+        }
+
+    @Test
+    fun failedInsertCanBeRetried() =
+        runTest {
+            val messages = Messages()
+            messages.failInsert = true
+            val chat = ChatRepository(Conversations(), messages)
+            val card = CharacterCard(name = "林岚", firstMessage = "你好，{{user}}")
+            var thrown: IllegalStateException? = null
+            try {
+                GreetingSeed.place(chat, CONVERSATION, card, USER)
+            } catch (failure: IllegalStateException) {
+                thrown = failure
+            }
+            assertEquals("库写不进去", thrown?.message)
+            assertTrue(messages.rows.isEmpty())
+
+            messages.failInsert = false
+            val id = requireNotNull(GreetingSeed.place(chat, CONVERSATION, card, USER))
+            assertEquals("你好，旅人", messages.rows.single().content)
+            assertEquals(id, messages.rows.single().id)
+        }
+
+    @Test
+    fun cancelledInsertEscapesAndReleasesTheLock() =
+        runTest {
+            val messages = Messages()
+            messages.cancelInsert = true
+            val chat = ChatRepository(Conversations(), messages)
+            val card = CharacterCard(name = "林岚", firstMessage = "你好")
+            var thrown: CancellationException? = null
+            try {
+                GreetingSeed.place(chat, CONVERSATION, card, USER)
+            } catch (cancelled: CancellationException) {
+                thrown = cancelled
+            }
+            assertEquals("写入被取消", thrown?.message)
+            assertTrue(messages.rows.isEmpty())
+
+            messages.cancelInsert = false
+            assertEquals(1L, requireNotNull(GreetingSeed.place(chat, CONVERSATION, card, USER)))
+        }
+
     private fun chat(): ChatRepository = ChatRepository(Conversations(), Messages())
 
     private class Messages : MessageDao {
         val rows = mutableListOf<MessageEntity>()
+        var fullReads = 0
+        var probes = 0
+        var failInsert = false
+        var cancelInsert = false
         private var nextId = 1L
 
         override fun observeByConversation(conversationId: Long): Flow<List<MessageEntity>> = emptyFlow()
 
         override suspend fun listByConversation(conversationId: Long): List<MessageEntity> {
+            fullReads += 1
             return rows.filter { it.conversationId == conversationId }
         }
 
+        override suspend fun anyMessageId(conversationId: Long): Long? {
+            probes += 1
+            return rows.firstOrNull { it.conversationId == conversationId }?.id
+        }
+
         override suspend fun insert(entity: MessageEntity): Long {
+            if (cancelInsert) throw CancellationException("写入被取消")
+            if (failInsert) error("库写不进去")
             val id = if (entity.id == 0L) nextId++ else entity.id
             rows += entity.copy(id = id)
             return id

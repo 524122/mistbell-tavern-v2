@@ -126,6 +126,7 @@ class M2WorldBookEndToEndTest {
                 )
             chatViewModel.load(character.id)
             val conversationId = awaitConversation(chatRepository, character.id)
+            awaitReady(chatViewModel)
 
             // 第一轮：输入同时带主键与次键，那条要被带进来；常驻条目也在。
             // 开场白已经是第一句，里面有「躲雨」，所以「雨」从这一轮就命中。
@@ -212,7 +213,7 @@ class M2WorldBookEndToEndTest {
             book
         }
 
-    /** ChatViewModel.load 会先建会话再建消息订阅：等到会话存在再发消息。 */
+    /** ChatViewModel.load 会先建会话行。发送还要再等 [awaitReady]，开场白写完才能发。 */
     private suspend fun awaitConversation(
         repository: ChatRepository,
         characterId: Long,
@@ -225,6 +226,15 @@ class M2WorldBookEndToEndTest {
             }
             id
         }
+
+    /** 会话行先落库，开场白还在写。等到可以发，再发，避免抢在开场白前面。 */
+    private suspend fun awaitReady(viewModel: ChatViewModel) {
+        withTimeout(WAIT_MILLIS) {
+            while (!viewModel.state.value.ready) {
+                delay(POLL_MILLIS)
+            }
+        }
+    }
 
     /** 列表要有订阅者才收集。等到这张卡出现在列表里。 */
     private suspend fun awaitListed(
@@ -248,7 +258,11 @@ class M2WorldBookEndToEndTest {
         withTimeout(WAIT_MILLIS) {
             var messages = repository.listMessages(conversationId)
             while (messages.size < expectedMessages) {
-                check(viewModel.state.value.error == null) { "聊天失败：" + viewModel.state.value.error }
+                val snapshot = viewModel.state.value
+                // 开场白还在写时，抢发会被记成「还没准备好」。准备好之后那条会清掉，不能当成这轮失败。
+                if (snapshot.ready) {
+                    check(snapshot.error == null) { "聊天失败：" + snapshot.error }
+                }
                 delay(POLL_MILLIS)
                 messages = repository.listMessages(conversationId)
             }

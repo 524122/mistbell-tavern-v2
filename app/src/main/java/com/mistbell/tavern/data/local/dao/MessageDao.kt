@@ -14,6 +14,15 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversation_id = :conversationId ORDER BY created_at ASC, id ASC")
     suspend fun listByConversation(conversationId: Long): List<MessageEntity>
 
+    /**
+     * 这条会话里有没有消息。只取一条 id，不排序，也不读正文和溯源。
+     *
+     * 打开很长的旧对话时，开场白只需要知道「已经开始了」。
+     * 带排序的整表查询会把每条消息都读出来。这里可以沿会话索引停在第一行。
+     */
+    @Query("SELECT id FROM messages WHERE conversation_id = :conversationId LIMIT 1")
+    suspend fun anyMessageId(conversationId: Long): Long?
+
     @Insert
     suspend fun insert(entity: MessageEntity): Long
 

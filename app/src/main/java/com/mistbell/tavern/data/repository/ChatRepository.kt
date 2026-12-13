@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.Flow
  */
 class ChatRepository(
     private val conversationDao: ConversationDao,
-    private val messageDao: MessageDao,
+    internal val messageDao: MessageDao,
     private val transactions: TransactionRunner = ImmediateTransactions,
 ) {
     fun observeConversations(characterId: Long): Flow<List<ConversationEntity>> {
@@ -102,4 +102,14 @@ class ChatRepository(
         id: Long,
         enabled: Boolean,
     ) = conversationDao.setPlayEnabled(id, enabled)
+}
+
+/**
+ * 只问这条会话有没有消息，不把正文和溯源读出来。
+ *
+ * 打开一条很长的旧对话时，开场白只需要知道「已经开始了」。
+ * 界面不要直接查 [ChatRepository.messageDao]。会话有没有开始过，由开场白这一处判断。
+ */
+internal suspend fun ChatRepository.hasMessage(conversationId: Long): Boolean {
+    return messageDao.anyMessageId(conversationId) != null
 }

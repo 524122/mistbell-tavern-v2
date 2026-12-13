@@ -450,6 +450,10 @@ class ChatViewModelPlayTest {
             return rows.toList()
         }
 
+        override suspend fun anyMessageId(conversationId: Long): Long? {
+            return rows.firstOrNull { it.conversationId == conversationId }?.id
+        }
+
         override suspend fun insert(entity: MessageEntity): Long {
             val id = if (entity.id == 0L) nextId++ else entity.id
             rows += entity.copy(id = id)
