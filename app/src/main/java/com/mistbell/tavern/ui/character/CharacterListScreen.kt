@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mistbell.tavern.data.interop.CardParser
@@ -115,10 +118,16 @@ private fun CharacterListContent(
 ) {
     val filtered =
         remember(state.characters, state.searchQuery) { filterCharacters(state.characters, state.searchQuery) }
-    LazyColumn(modifier = modifier) {
+    // 左右留边：导出提示原先从屏幕左缘起笔，第一个字被裁掉。行与行之间留空，提示不再贴住下一张卡。
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         item {
             CharacterListHeader(
                 state = state,
+                shownCount = filtered.size,
                 noMatches = filtered.isEmpty(),
                 onSearchChange = onSearchChange,
                 actions = actions,
