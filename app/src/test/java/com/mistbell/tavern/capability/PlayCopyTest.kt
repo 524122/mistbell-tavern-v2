@@ -60,10 +60,10 @@ class PlayCopyTest {
         val pendingLine = PlayCopy.checkLine(pending)
         val narratedLine = PlayCopy.checkLine(narrated)
 
-        assertTrue(pendingLine.contains("下一次回复会讲这次结果。"))
+        assertTrue(pendingLine.contains("还没讲，下一次回复会补上这次结果。"))
         assertFalse(pendingLine.contains("更早的判定"))
         assertTrue(narratedLine.contains("这是更早的判定，不会再写进后面的回复。"))
-        assertFalse(narratedLine.contains("下一次回复会讲"))
+        assertFalse(narratedLine.contains("还没讲"))
     }
 
     private fun sample(pending: Boolean) =

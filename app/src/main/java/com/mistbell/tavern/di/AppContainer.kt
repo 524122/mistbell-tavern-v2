@@ -86,6 +86,7 @@ class AppContainer(context: Context) {
                 ledgers = ledgerRepository,
                 httpClient = httpClient,
                 play = playRepository,
+                transactions = RoomTransactionRunner(database),
             ),
             appScope,
         )
