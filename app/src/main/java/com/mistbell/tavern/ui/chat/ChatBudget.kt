@@ -27,6 +27,12 @@ private const val HUD_SHARE = 0.4f
 private const val PANEL_SHARE = 0.35f
 
 /**
+ * 键盘把房间压矮时，0.35 只够露出一行事实，下一行的锁定会被切在输入栏上。
+ * 这时面板多占一些。消息区仍然保住 [MIN_MESSAGE]。
+ */
+private const val KEYBOARD_PANEL_SHARE = 0.55f
+
+/**
  * 把可挤压的高度分给玩法条和面板。
  *
  * room 是消息区、玩法条和面板合起来能用的高度。
@@ -35,6 +41,7 @@ private const val PANEL_SHARE = 0.35f
  * 面板没打开的时候也不该先给它留一份。
  * 两者都开着就各分一半：都是玩家主动打开的，谁也不该把对方挤成零高度。
  * bannerVisible 是错误横幅，同样要从预算里扣掉。
+ * keyboardOpen 为真时面板用更大的比例，避免只露出半个锁定按钮。
  * room 连 [MIN_MESSAGE] 都装不下时，两边都分不到高度，消息区保住。
  */
 internal fun chatBudget(
@@ -42,12 +49,14 @@ internal fun chatBudget(
     hudVisible: Boolean,
     panelVisible: Boolean,
     bannerVisible: Boolean,
+    keyboardOpen: Boolean = false,
 ): ChatBudget {
     val chrome = maxOf(0.dp, room - MIN_MESSAGE - bannerHeight(bannerVisible))
     val both = hudVisible && panelVisible
     val share = if (both) chrome / 2 else chrome
+    val panelShare = if (keyboardOpen) KEYBOARD_PANEL_SHARE else PANEL_SHARE
     val hud = if (hudVisible) minOf(room * HUD_SHARE, share) else 0.dp
-    val panel = if (panelVisible) minOf(room * PANEL_SHARE, share) else 0.dp
+    val panel = if (panelVisible) minOf(room * panelShare, share) else 0.dp
     return ChatBudget(hud = hud, panel = panel)
 }
 

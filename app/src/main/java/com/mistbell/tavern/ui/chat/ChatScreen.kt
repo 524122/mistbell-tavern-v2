@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -70,10 +71,7 @@ fun ChatScreen(
         viewModel(
             factory =
                 viewModelFactory {
-                    ChatViewModel(
-                        container.characterRepository,
-                        container.turnRunner,
-                    )
+                    ChatViewModel(container.characterRepository, container.turnRunner)
                 },
         )
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -103,8 +101,8 @@ fun ChatScreen(
             // 输入栏放在可挤压区外面：键盘、玩法条和面板同时在场时，
             // 消息区可以被压矮，但输入栏永远留在屏幕里。
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                // 高度预算：消息区先留够，剩下的才分给玩法条和面板；玩法关着时它不占高度。
-                val budget = chatBudget(maxHeight, state.playEnabled, showMemory || showTrace, state.error != null)
+                val panelOpen = showMemory || showTrace
+                val budget = chatBudget(maxHeight, state.playEnabled, panelOpen, state.error != null, keyboardOpen())
                 Column(modifier = Modifier.fillMaxSize()) {
                     PlayBar(state, viewModel, maxHeight = budget.hud)
                     MessageList(
@@ -282,13 +280,14 @@ private fun MemoryPanel(
         modifier =
             Modifier
                 .fillMaxWidth()
-                // 限高要在外层：限高之内再套 padding，卡片加上 padding 会比预算高一截。
+                // 限高要在外层：限高之内再套 padding，卡片加上 padding 会比预算高一截，
+                // 多出来的那一截会盖住输入栏，锁定按钮就被切成一条。
                 .heightIn(max = maxHeight)
                 .padding(horizontal = 16.dp),
     ) {
         Column(
-            // 面板自己可滚动：事实多了不能把消息列表挤没。
-            modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
+            // 先限高再滚动：事实多过预算时，下一行在面板里滚出来，而不是被输入栏切掉。
+            modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (memories.isEmpty()) {
@@ -329,8 +328,8 @@ private fun TracePanel(
                 .padding(16.dp),
     ) {
         Column(
-            // 溯源分段多了同理：可滚动，别把输入栏挤出屏幕。
-            modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
+            // 先限高再滚动，和记忆面板一样：多出来的分段在面板里滚，不盖住输入栏。
+            modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (trace == null) {
@@ -353,6 +352,8 @@ private fun InputBar(
     state: ChatUiState,
     viewModel: ChatViewModel,
 ) {
+    var focused by remember { mutableStateOf(false) }
+    HideKeyboardOnBack(focused)
     Row(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -361,7 +362,7 @@ private fun InputBar(
         OutlinedTextField(
             value = state.input,
             onValueChange = viewModel::onInputChange,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
             placeholder = { Text("说点什么") },
             maxLines = 4,
         )

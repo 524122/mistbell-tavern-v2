@@ -58,6 +58,24 @@ class ChatBudgetTest {
         assertTrue(budget.panel > 0.dp)
     }
 
+    /** 键盘把房间压矮时，面板要比平时更高，下一行才不会被切在输入栏上。消息区仍保住下限。 */
+    @Test
+    fun keyboardGivesTheOpenPanelATallerShare() {
+        val closed = chatBudget(320.dp, hudVisible = false, panelVisible = true, bannerVisible = false)
+        val open =
+            chatBudget(
+                320.dp,
+                hudVisible = false,
+                panelVisible = true,
+                bannerVisible = false,
+                keyboardOpen = true,
+            )
+
+        assertTrue(open.panel > closed.panel)
+        assertTrue(320.dp - open.panel >= MIN_MESSAGE)
+        assertEquals(0.dp, open.hud)
+    }
+
     /** 错误横幅也从预算里扣：它一样占高度。 */
     @Test
     fun theErrorBannerTakesItsRoomFromTheBudget() {
