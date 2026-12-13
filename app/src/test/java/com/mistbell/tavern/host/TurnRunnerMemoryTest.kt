@@ -878,6 +878,10 @@ class TurnRunnerMemoryTest {
             return rows.filter { it.conversationId == conversationId }
         }
 
+        override suspend fun hasAnyMessage(conversationId: Long): Boolean {
+            return rows.any { it.conversationId == conversationId }
+        }
+
         override suspend fun insert(entity: MessageEntity): Long {
             if (entity.role == failInsertRole) error("库写不进去")
             val id = if (entity.id == 0L) nextId++ else entity.id

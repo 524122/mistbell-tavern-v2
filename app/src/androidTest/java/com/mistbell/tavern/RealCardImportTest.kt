@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.mistbell.tavern.capability.MacroRenderer
 import com.mistbell.tavern.data.avatar.AvatarStore
 import com.mistbell.tavern.data.interop.CharacterCard
 import com.mistbell.tavern.data.interop.StCardCodec
@@ -101,7 +102,8 @@ class RealCardImportTest {
             viewModel.load(character.id)
             val conversationId = awaitConversation(rig.chatRepository, character.id)
 
-            val trace = sendAndTrace(rig, viewModel, conversationId, FIRST_INPUT, expectedMessages = 2)
+            val opening = openingMessages(original)
+            val trace = sendAndTrace(rig, viewModel, conversationId, FIRST_INPUT, expectedMessages = 2 + opening)
             val bookSegments = trace.segments.filter { it.kind == SegmentKind.WORLD_BOOK }
             val injected = bookSegments.filter { it.injected }
             val dropped = bookSegments.filterNot { it.injected }
@@ -141,7 +143,7 @@ class RealCardImportTest {
             dropped.forEach { assertFalse(prompt.contains(it.text)) }
 
             // 常驻与输入无关：第二轮注入的条目与第一轮一模一样。
-            val second = sendAndTrace(rig, viewModel, conversationId, SECOND_INPUT, expectedMessages = 4)
+            val second = sendAndTrace(rig, viewModel, conversationId, SECOND_INPUT, expectedMessages = 4 + opening)
             val secondInjected = second.segments.filter { it.kind == SegmentKind.WORLD_BOOK && it.injected }
             assertEquals(injected.map { it.text }, secondInjected.map { it.text })
 
@@ -201,7 +203,8 @@ class RealCardImportTest {
             val viewModel = rig.startChat(LARGE_CONTEXT_TOKENS)
             viewModel.load(character.id)
             val conversationId = awaitConversation(rig.chatRepository, character.id)
-            val hit = sendAndTrace(rig, viewModel, conversationId, HIT_INPUT, expectedMessages = 2)
+            val opening = openingMessages(derived)
+            val hit = sendAndTrace(rig, viewModel, conversationId, HIT_INPUT, expectedMessages = 2 + opening)
             val hitSegments = hit.segments.filter { it.kind == SegmentKind.WORLD_BOOK }
             assertEquals(ENTRY_COUNT - 1, hitSegments.size)
             assertTrue(hitSegments.all { it.injected })
@@ -215,7 +218,7 @@ class RealCardImportTest {
 
             // 第二轮：同一个词不在扫描窗口里，这条条目就不该出现——这才是"没命中"，
             // 与"命中了却被预算挤掉"在溯源上是两回事。
-            val miss = sendAndTrace(rig, viewModel, conversationId, MISS_INPUT, expectedMessages = 4)
+            val miss = sendAndTrace(rig, viewModel, conversationId, MISS_INPUT, expectedMessages = 4 + opening)
             assertEquals(ENTRY_COUNT - 2, miss.segments.count { it.kind == SegmentKind.WORLD_BOOK })
             assertTrue(miss.segments.none { it.text == rendered.getValue(HIT_INDEX) })
             assertTrue(miss.segments.none { it.text == rendered.getValue(MISS_INDEX) })
@@ -223,7 +226,7 @@ class RealCardImportTest {
             // 第三轮：把上下文改回默认的 8192，预算又不够了。关键词照样命中，
             // 但常驻条目先把预算吃光，这条只能进溯源、不进提示词。
             rig.useContextTokens(ProviderEntity.DEFAULT_CONTEXT_TOKENS)
-            val squeezed = sendAndTrace(rig, viewModel, conversationId, HIT_INPUT, expectedMessages = 6)
+            val squeezed = sendAndTrace(rig, viewModel, conversationId, HIT_INPUT, expectedMessages = 6 + opening)
             val squeezedHit = squeezed.segments.single { it.text == rendered.getValue(HIT_INDEX) }
             assertFalse(squeezedHit.injected)
             assertTrue(squeezedHit.source.contains("命中：" + HIT_KEY))
@@ -307,6 +310,16 @@ class RealCardImportTest {
         return file
     }
 
+    /**
+     * load 会把非空开场白先写成一条角色消息。等待条数要算上它，
+     * 否则用户消息一落库就达到旧的条数，助手回复还没写完就去读溯源。
+     */
+    private fun openingMessages(card: CharacterCard): Int {
+        val macros = MacroContext.of(card, SettingsRepository.DEFAULT_USER_NAME)
+        val text = MacroRenderer.render(card.firstMessage, macros).trim()
+        return if (text.isEmpty()) 0 else 1
+    }
+
     /** 发一轮：假服务器先排好回复，再走聊天页自己的发送入口，等这一轮的溯源落库。 */
     private suspend fun sendAndTrace(
         rig: Rig,
@@ -315,6 +328,7 @@ class RealCardImportTest {
         input: String,
         expectedMessages: Int,
     ): InjectionTrace {
+        awaitReady(viewModel)
         rig.server.enqueue(sseReply(REPLY_TEXT))
         viewModel.onInputChange(input)
         viewModel.send()
@@ -413,7 +427,7 @@ class RealCardImportTest {
             book
         }
 
-    /** ChatViewModel.load 会先建会话再建消息订阅：等到会话存在再发消息。 */
+    /** ChatViewModel.load 会先建会话行。发送还要再等 [awaitReady]，开场白写完才能发。 */
     private suspend fun awaitConversation(
         repository: ChatRepository,
         characterId: Long,
@@ -426,6 +440,15 @@ class RealCardImportTest {
             }
             id
         }
+
+    /** 会话行先落库，开场白还在写。等到可以发，再发，避免抢在开场白前面。 */
+    private suspend fun awaitReady(viewModel: ChatViewModel) {
+        withTimeout(WAIT_MILLIS) {
+            while (!viewModel.state.value.ready) {
+                delay(POLL_MILLIS)
+            }
+        }
+    }
 
     /** 列表要有订阅者才收集。等到这张卡出现在列表里。 */
     private suspend fun awaitListed(
@@ -449,7 +472,11 @@ class RealCardImportTest {
         withTimeout(WAIT_MILLIS) {
             var messages = repository.listMessages(conversationId)
             while (messages.size < expectedMessages) {
-                check(viewModel.state.value.error == null) { "聊天失败：" + viewModel.state.value.error }
+                val snapshot = viewModel.state.value
+                // 开场白还在写时，抢发会被记成「还没准备好」。准备好之后那条会清掉，不能当成这轮失败。
+                if (snapshot.ready) {
+                    check(snapshot.error == null) { "聊天失败：" + snapshot.error }
+                }
                 delay(POLL_MILLIS)
                 messages = repository.listMessages(conversationId)
             }

@@ -14,6 +14,15 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversation_id = :conversationId ORDER BY created_at ASC, id ASC")
     suspend fun listByConversation(conversationId: Long): List<MessageEntity>
 
+    /**
+     * 这条会话里有没有消息。不读正文，也不读溯源。
+     *
+     * 打开很长的旧对话时，开场白只需要知道「已经开始了」。
+     * 整表查询会把每条消息的 trace_json 都读出来。
+     */
+    @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id = :conversationId)")
+    suspend fun hasAnyMessage(conversationId: Long): Boolean
+
     @Insert
     suspend fun insert(entity: MessageEntity): Long
 

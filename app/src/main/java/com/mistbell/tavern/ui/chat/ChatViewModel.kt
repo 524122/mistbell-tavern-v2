@@ -50,7 +50,12 @@ data class ChatUiState(
     val error: String? = null,
     val sending: Boolean = false,
     val settling: Boolean = false,
-)
+    /** 开场白已经处理完。会话行会先出现，这条为真之后发送才不会插到开场白前面。 */
+    val ready: Boolean = false,
+) {
+    /** 准备好之前发送按钮不可用。页面和测试都看 [ready]，避免抢在开场白前面。 */
+    fun sendEnabled(): Boolean = ready
+}
 
 /**
  * 聊天页只留状态。一轮怎么装配、怎么落库，在 [TurnRunner]。
@@ -82,6 +87,13 @@ class ChatViewModel(
             _state.update { it.copy(characterName = card.name) }
             backfillWorldBook(characterId)
             conversationId = conversationOf(characterId)
+            // 开场白处理完才允许发送。抢发留下的「还没准备好」到这里清掉；真正的失败留在界面上。
+            _state.update {
+                it.copy(
+                    ready = true,
+                    error = if (it.error == NOT_READY) null else it.error,
+                )
+            }
             refreshMemories()
             openTrace()
             runner.host.chat.observeMessages(conversationId).collect { messages ->
@@ -100,8 +112,8 @@ class ChatViewModel(
         val text = _state.value.input.trim()
         // 结算还没落库时也发不出去：提示词可能读到旧状态，关玩法也可能还没生效。
         if (text.isEmpty() || _state.value.sending || _state.value.settling) return
-        if (conversationId == 0L) {
-            // 会话还没建好：这时发出去的请求带着 conversationId = 0 和一张空角色卡。
+        if (!_state.value.ready || conversationId == 0L) {
+            // 会话还没建好，或开场白还没写完：这时发出去会插在开场白前面，或带着空会话。
             _state.update { it.copy(error = NOT_READY) }
             return
         }
@@ -248,18 +260,39 @@ class ChatViewModel(
         runner.host.books.ensureForCharacter(characterId, embedded)
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun conversationOf(characterId: Long): Long {
         val existing = runner.host.chat.observeConversations(characterId).first()
         val found = existing.firstOrNull()
-        if (found != null) return found.id
         val id =
-            runner.host.chat.createConversation(
-                characterId,
-                card.name,
-                runner.host.settings.memoryEnabledByDefault(),
+            if (found != null) {
+                found.id
+            } else {
+                val created =
+                    runner.host.chat.createConversation(
+                        characterId,
+                        card.name,
+                        runner.host.settings.memoryEnabledByDefault(),
+                    )
+                val bookId = runner.host.books.idForCharacter(characterId)
+                if (bookId != null) runner.host.bindings.bindWorldBook(created, bookId)
+                created
+            }
+        // 会话 id 还没交给发送。开场白写完再返回，玩家的第一句才会接在它后面。
+        // 写入失败不能把打开聊天的协程打崩：这条会话还是空的，下次打开可以再写。
+        try {
+            GreetingSeed.place(
+                runner.host.chat,
+                id,
+                card,
+                runner.host.settings.getUserName(),
+                alreadyStarted = found?.activeLeafMessageId != null,
             )
-        val bookId = runner.host.books.idForCharacter(characterId)
-        if (bookId != null) runner.host.bindings.bindWorldBook(id, bookId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (ignored: Exception) {
+            _state.update { it.copy(error = GREETING_FAILED) }
+        }
         return id
     }
 
@@ -289,6 +322,7 @@ class ChatViewModel(
 
     private companion object {
         const val NOT_READY = "会话还没准备好，稍等一下再发。"
+        const val GREETING_FAILED = "开场白没能写上。可以直接开始，退出后再进来会再试一次。"
         const val PLAY_FAILED = "这一步没能完成，稍后再试。"
     }
 }

@@ -126,8 +126,10 @@ class M2WorldBookEndToEndTest {
                 )
             chatViewModel.load(character.id)
             val conversationId = awaitConversation(chatRepository, character.id)
+            awaitReady(chatViewModel)
 
-            // 第一轮：输入同时带主键与次键，那条要被带进来；常驻条目也在；没提到的"雨"不该出现。
+            // 第一轮：输入同时带主键与次键，那条要被带进来；常驻条目也在。
+            // 开场白已经是第一句，里面有「躲雨」，所以「雨」从这一轮就命中。
             server.enqueue(sseReply("在的。"))
             chatViewModel.onInputChange("我想知道书店的规矩")
             chatViewModel.send()
@@ -136,12 +138,12 @@ class M2WorldBookEndToEndTest {
                     viewModel = chatViewModel,
                     repository = chatRepository,
                     conversationId = conversationId,
-                    expectedMessages = 2,
+                    expectedMessages = 3,
                 )
             val firstBook = bookSegmentsOf(firstTrace)
             assertTrue(firstBook.any { it.injected && it.source.contains("命中：书店") && it.text == SHOP_ENTRY })
             assertTrue(firstBook.any { it.injected && it.source.contains("常驻") && it.text == CONSTANT_ENTRY })
-            assertTrue(firstBook.none { it.text == RAIN_ENTRY })
+            assertTrue(firstBook.any { it.injected && it.source.contains("命中：雨") && it.text == RAIN_ENTRY })
             assertTrue(server.takeRequest().body.readUtf8().contains(SHOP_ENTRY))
 
             // 第二轮：换成"雨"。atDepth 位置应用不支持，要按"角色定义后"注入并在溯源里标出来。
@@ -153,7 +155,7 @@ class M2WorldBookEndToEndTest {
                     viewModel = chatViewModel,
                     repository = chatRepository,
                     conversationId = conversationId,
-                    expectedMessages = 4,
+                    expectedMessages = 5,
                 )
             val rain = secondTrace.segments.single { it.text == RAIN_ENTRY }
             assertTrue(rain.injected)
@@ -211,7 +213,7 @@ class M2WorldBookEndToEndTest {
             book
         }
 
-    /** ChatViewModel.load 会先建会话再建消息订阅：等到会话存在再发消息。 */
+    /** ChatViewModel.load 会先建会话行。发送还要再等 [awaitReady]，开场白写完才能发。 */
     private suspend fun awaitConversation(
         repository: ChatRepository,
         characterId: Long,
@@ -224,6 +226,15 @@ class M2WorldBookEndToEndTest {
             }
             id
         }
+
+    /** 会话行先落库，开场白还在写。等到可以发，再发，避免抢在开场白前面。 */
+    private suspend fun awaitReady(viewModel: ChatViewModel) {
+        withTimeout(WAIT_MILLIS) {
+            while (!viewModel.state.value.ready) {
+                delay(POLL_MILLIS)
+            }
+        }
+    }
 
     /** 列表要有订阅者才收集。等到这张卡出现在列表里。 */
     private suspend fun awaitListed(
@@ -247,7 +258,11 @@ class M2WorldBookEndToEndTest {
         withTimeout(WAIT_MILLIS) {
             var messages = repository.listMessages(conversationId)
             while (messages.size < expectedMessages) {
-                check(viewModel.state.value.error == null) { "聊天失败：" + viewModel.state.value.error }
+                val snapshot = viewModel.state.value
+                // 开场白还在写时，抢发会被记成「还没准备好」。准备好之后那条会清掉，不能当成这轮失败。
+                if (snapshot.ready) {
+                    check(snapshot.error == null) { "聊天失败：" + snapshot.error }
+                }
                 delay(POLL_MILLIS)
                 messages = repository.listMessages(conversationId)
             }

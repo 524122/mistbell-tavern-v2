@@ -16,8 +16,8 @@ import kotlinx.coroutines.flow.Flow
  */
 class ChatRepository(
     private val conversationDao: ConversationDao,
-    private val messageDao: MessageDao,
-    private val transactions: TransactionRunner = ImmediateTransactions,
+    internal val messageDao: MessageDao,
+    internal val transactions: TransactionRunner = ImmediateTransactions,
 ) {
     fun observeConversations(characterId: Long): Flow<List<ConversationEntity>> {
         return conversationDao.observeByCharacter(characterId)
@@ -102,4 +102,23 @@ class ChatRepository(
         id: Long,
         enabled: Boolean,
     ) = conversationDao.setPlayEnabled(id, enabled)
+}
+
+/**
+ * 会话里还没有消息时，才渲染并写入这一句。
+ *
+ * EXISTS 不读正文和溯源。渲染放在确认之后：长对话打开时不用把开场白再算一遍。
+ * 检查和写入包在同一个事务里，两个空会话同时打开也不会写成两句。
+ * 不用进程级的锁，别的会话不用在这里排队。
+ * 界面不要直接查 [ChatRepository.messageDao]。
+ */
+internal suspend fun ChatRepository.insertIfEmpty(
+    conversationId: Long,
+    role: MessageRole,
+    content: () -> String,
+): Long? {
+    return transactions {
+        val text = if (messageDao.hasAnyMessage(conversationId)) "" else content().trim()
+        if (text.isEmpty()) null else appendMessage(conversationId, role, text)
+    }
 }
