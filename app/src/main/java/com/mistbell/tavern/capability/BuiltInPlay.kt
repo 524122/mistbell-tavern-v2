@@ -80,7 +80,7 @@ object BuiltInPlay {
         }
     }
 
-    /** 界面上的名字。库存和提示词仍用原来的英文值。 */
+    /** 界面上的名字。库存里仍存英文原值，提示词也用它：模型和玩家看到的是同一套词。 */
     fun choiceLabel(raw: String): String {
         return when (raw) {
             CALM -> "从容"

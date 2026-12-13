@@ -83,6 +83,16 @@ class StatePromptTest {
         assertFalse(messages.contains("改为"))
     }
 
+    /** 模型和玩家看到同一套词：提示词里写「从容」，不是 calm。 */
+    @Test
+    fun thePromptUsesTheSameWordsAsTheScreen() {
+        val assembly = build(PlayPrompt(include = true))
+        val messages = assembly.messages.joinToString("\n") { it.content }
+
+        assertTrue(messages.contains("姿态 从容"))
+        assertFalse(messages.contains("calm"))
+    }
+
     private fun build(play: PlayPrompt) =
         PromptBuilder.build(
             PromptRequest(
