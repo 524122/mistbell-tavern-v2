@@ -58,7 +58,7 @@ object PromptBuilder {
                 HistoryContributor.contribute(input) +
                 StateContributor.contribute(input) +
                 MemoryContributor.contribute(input)
-        return render(Adjudicator.order(contributions))
+        return render(Adjudicator.order(contributions), request.contextTokens)
     }
 
     private fun inputOf(request: PromptRequest): AssemblyInput {
@@ -73,11 +73,15 @@ object PromptBuilder {
         )
     }
 
-    private fun render(ordered: OrderedContributions): PromptAssembly {
+    private fun render(
+        ordered: OrderedContributions,
+        contextTokens: Int,
+    ): PromptAssembly {
+        val fitted = HistoryWindow.fit(ordered, contextTokens)
         val collector = PromptCollector()
-        buckets(ordered.included).forEach { bucket -> writeBucket(collector, bucket) }
-        ordered.dropped.forEach { item -> writeDropped(collector, item) }
-        return PromptAssembly(collector.messages, InjectionTrace(collector.segments), LedgerView.main(ordered))
+        buckets(fitted.included).forEach { bucket -> writeBucket(collector, bucket) }
+        fitted.dropped.forEach { item -> writeDropped(collector, item) }
+        return PromptAssembly(collector.messages, InjectionTrace(collector.segments), LedgerView.main(fitted))
     }
 
     private fun writeBucket(

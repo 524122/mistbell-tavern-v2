@@ -57,6 +57,9 @@ object Ledgers {
     /** 状态只给玩家看，不进模型上下文。 */
     const val PLAYER_ONLY = "player_only"
 
+    /** 历史消息超出上下文窗口，被挤到窗口外。 */
+    const val TRUNCATED = "truncated"
+
     fun of(
         phase: Phase,
         promptDigest: String,
