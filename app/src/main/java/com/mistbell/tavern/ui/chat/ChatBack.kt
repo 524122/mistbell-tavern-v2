@@ -28,6 +28,13 @@ object ChatBack {
         clearFocus()
         hideKeyboard()
     }
+
+    /**
+     * 打开面板前要清掉焦点并收起键盘。
+     * 浮动键盘不占底部高度，留着焦点它会悬在面板上，触摸被输入法截走，
+     * 面板既滚不动也点不到锁定。
+     */
+    internal fun hidesKeyboardForPanels(panels: OpenPanels): Boolean = panels.memory || panels.trace
 }
 
 /** 键盘把底部顶起来多少。浮动键盘这里是 0，只给高度预算用。 */

@@ -42,6 +42,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -76,8 +78,9 @@ fun ChatScreen(
                 },
         )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showTrace by remember { mutableStateOf(false) }
-    var showMemory by remember { mutableStateOf(false) }
+    var panels by remember { mutableStateOf(OpenPanels(memory = false, trace = false)) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val surface = storySurface(state.playRows, state.checkPending, state.playNotice)
     LaunchedEffect(characterId) { viewModel.load(characterId) }
 
@@ -85,11 +88,14 @@ fun ChatScreen(
         topBar = {
             ChatTopBar(
                 state = state,
-                panels = OpenPanels(showMemory, showTrace),
+                panels = panels,
                 onBack = onBack,
                 onPanels = { next ->
-                    showMemory = next.memory
-                    showTrace = next.trace
+                    // 浮动键盘不报底部高度，不能等布局让位；打开面板前先收起它。
+                    if (ChatBack.hidesKeyboardForPanels(next)) {
+                        ChatBack.dismiss(focusManager::clearFocus) { keyboard?.hide() }
+                    }
+                    panels = next
                 },
             )
         },
@@ -102,7 +108,7 @@ fun ChatScreen(
             // 输入栏放在可挤压区外面：键盘、玩法条和面板同时在场时，
             // 消息区可以被压矮，但输入栏永远留在屏幕里。
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                val panelOpen = showMemory || showTrace
+                val panelOpen = panels.memory || panels.trace
                 val budget =
                     chatBudget(maxHeight, surface.showConsequences, panelOpen, state.error != null, keyboardOpen())
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -116,11 +122,12 @@ fun ChatScreen(
                         modifier = Modifier.weight(1f),
                     )
                     state.error?.let { ErrorBanner(it) }
-                    if (showMemory) MemoryPanel(state.memories, viewModel::lock, budget.panel)
-                    if (showTrace) TracePanel(state.trace, budget.panel)
+                    if (panels.memory) MemoryPanel(state.memories, viewModel::lock, budget.panel)
+                    if (panels.trace) TracePanel(state.trace, budget.panel)
                 }
             }
-            InputBar(state = state, viewModel = viewModel)
+            // 面板开着时点输入框是要接着说：收起面板，别让重新弹出的浮动键盘再盖住它。
+            InputBar(state = state, viewModel = viewModel) { panels = OpenPanels(memory = false, trace = false) }
         }
     }
 }
@@ -383,6 +390,7 @@ private fun TracePanel(
 private fun InputBar(
     state: ChatUiState,
     viewModel: ChatViewModel,
+    onInputFocused: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     HideKeyboardOnBack(focused)
@@ -394,7 +402,11 @@ private fun InputBar(
         OutlinedTextField(
             value = state.input,
             onValueChange = viewModel::onInputChange,
-            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
+            modifier =
+                Modifier.weight(1f).onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) onInputFocused()
+                },
             placeholder = { Text("说点什么") },
             maxLines = 4,
         )
