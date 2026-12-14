@@ -21,6 +21,9 @@ class CharacterEditViewModel(
     private val _card = MutableStateFlow(CharacterCard())
     val card: StateFlow<CharacterCard> = _card.asStateFlow()
 
+    private val _nameError = MutableStateFlow<String?>(null)
+    val nameError: StateFlow<String?> = _nameError.asStateFlow()
+
     private var characterId = 0L
     private var createdAt = 0L
 
@@ -29,27 +32,46 @@ class CharacterEditViewModel(
         viewModelScope.launch {
             val entity = characterRepository.get(id) ?: return@launch
             createdAt = entity.createdAt
-            CardParser.parse(entity.cardJson)?.let { _card.value = it }
+            val parsed = CardParser.parse(entity.cardJson) ?: return@launch
+            // 旧数据的卡里没有名字，实体名却还在：按实体名填回去。
+            // 不然只改一句描述也会被「先起个名字」拦住。
+            _card.value = if (parsed.name.isBlank()) parsed.copy(name = entity.name) else parsed
         }
     }
 
     fun update(transform: (CharacterCard) -> CharacterCard) {
-        _card.value = transform(_card.value)
+        val next = transform(_card.value)
+        // 只有名字变了才清提示：改描述不该把「先起个名字」抹掉。
+        if (next.name != _card.value.name) _nameError.value = null
+        _card.value = next
     }
 
     fun save(onSaved: (Long) -> Unit) {
+        val name = _card.value.name.trim()
+        if (name.isEmpty()) {
+            // 名字空着也存得进去，存成「未命名角色」：用户回来不知道存成了什么。
+            _nameError.value = NAME_REQUIRED
+            return
+        }
+        _nameError.value = null
         viewModelScope.launch {
             val now = System.currentTimeMillis()
+            // 不带立绘标识。已有角色只更新名称、卡和更新时间，
+            // 加载时读到的空标识不能盖掉迁移随后写上的新标识。
             val entity =
                 CharacterEntity(
                     id = characterId,
-                    name = _card.value.name.ifBlank { "未命名角色" },
-                    cardJson = CardJson.canonical(_card.value),
+                    name = name,
+                    cardJson = CardJson.canonical(_card.value.copy(name = name)),
                     createdAt = if (createdAt == 0L) now else createdAt,
                     updatedAt = now,
                 )
             val id = characterRepository.save(entity)
             onSaved(id)
         }
+    }
+
+    private companion object {
+        const val NAME_REQUIRED = "先给角色起个名字"
     }
 }

@@ -16,6 +16,8 @@ enum class SegmentKind {
     HISTORY,
     USER,
     MEMORY,
+    STATE,
+    CHECK,
     WORLD_BOOK,
 }
 

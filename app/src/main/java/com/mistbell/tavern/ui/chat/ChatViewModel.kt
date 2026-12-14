@@ -2,25 +2,26 @@ package com.mistbell.tavern.ui.chat
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mistbell.tavern.capability.PlayCopy
+import com.mistbell.tavern.capability.PlayRow
+import com.mistbell.tavern.capability.PlaySheet
+import com.mistbell.tavern.core.Phase
 import com.mistbell.tavern.data.interop.CardParser
 import com.mistbell.tavern.data.interop.CharacterCard
 import com.mistbell.tavern.data.interop.WorldBookParser
 import com.mistbell.tavern.data.local.entity.MessageEntity
-import com.mistbell.tavern.data.local.entity.MessageRole
-import com.mistbell.tavern.data.local.entity.ProviderEntity
+import com.mistbell.tavern.data.memory.FactStatus
+import com.mistbell.tavern.data.memory.MemoryFact
 import com.mistbell.tavern.data.prompt.InjectionTrace
-import com.mistbell.tavern.data.prompt.MacroContext
-import com.mistbell.tavern.data.prompt.PromptAssembly
-import com.mistbell.tavern.data.prompt.PromptBuilder
-import com.mistbell.tavern.data.prompt.PromptRequest
+import com.mistbell.tavern.data.prompt.LedgerView
 import com.mistbell.tavern.data.repository.CharacterRepository
-import com.mistbell.tavern.data.repository.ChatRepository
-import com.mistbell.tavern.data.repository.ProviderRepository
-import com.mistbell.tavern.data.repository.SettingsRepository
-import com.mistbell.tavern.data.repository.WorldBookRepository
-import com.mistbell.tavern.network.LlmClient
-import com.mistbell.tavern.network.LlmMessage
-import com.mistbell.tavern.network.LlmRequest
+import com.mistbell.tavern.data.story.StoryOptions
+import com.mistbell.tavern.host.PlayAction
+import com.mistbell.tavern.host.PlayActions
+import com.mistbell.tavern.host.SendRequest
+import com.mistbell.tavern.host.SendStopped
+import com.mistbell.tavern.host.TurnRecovery
+import com.mistbell.tavern.host.TurnRunner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,32 +30,40 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import java.io.IOException
 
 /**
  * 聊天页的状态。
+ *
+ * memories 只含还有效的事实。作废的不放进来，面板上的「记得 N」才是当前记得的。
  */
 data class ChatUiState(
     val characterName: String = "",
     val messages: List<MessageEntity> = emptyList(),
+    val memories: List<MemoryFact> = emptyList(),
+    val playRows: List<PlayRow> = emptyList(),
+    val checkText: String? = null,
+    val playEnabled: Boolean = false,
+    val playNotice: String? = null,
+    val checkPending: Boolean = false,
     val input: String = "",
     val streamingText: String = "",
     val trace: InjectionTrace? = null,
     val error: String? = null,
     val sending: Boolean = false,
-)
+    val settling: Boolean = false,
+    /** 开场白已经处理完。会话行会先出现，这条为真之后发送才不会插到开场白前面。 */
+    val ready: Boolean = false,
+) {
+    /** 准备好之前发送按钮不可用。页面和测试都看 [ready]，避免抢在开场白前面。 */
+    fun sendEnabled(): Boolean = ready
+}
 
 /**
- * 聊天页的逻辑：装配提示词 → 流式请求 → 落库。
+ * 聊天页只留状态。一轮怎么装配、怎么落库，在 [TurnRunner]。
  */
 class ChatViewModel(
     private val characterRepository: CharacterRepository,
-    private val chatRepository: ChatRepository,
-    private val providerRepository: ProviderRepository,
-    private val worldBookRepository: WorldBookRepository,
-    private val settingsRepository: SettingsRepository,
-    private val httpClient: OkHttpClient,
+    private val runner: TurnRunner,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
@@ -64,6 +73,13 @@ class ChatViewModel(
     private var conversationId = 0L
     private var job: Job? = null
 
+    /**
+     * 发送期间用户又改了输入框。
+     *
+     * 失败回填草稿时要用：用户新写的那句不能被失败的话盖掉。
+     */
+    private var inputTouchedWhileSending = false
+
     fun load(characterId: Long) {
         viewModelScope.launch {
             val entity = characterRepository.get(characterId) ?: return@launch
@@ -72,24 +88,169 @@ class ChatViewModel(
             _state.update { it.copy(characterName = card.name) }
             backfillWorldBook(characterId)
             conversationId = conversationOf(characterId)
-            chatRepository.observeMessages(conversationId).collect { messages ->
+            // 开场白处理完才允许发送。抢发留下的「还没准备好」到这里清掉；真正的失败留在界面上。
+            _state.update {
+                it.copy(
+                    ready = true,
+                    error = if (it.error == NOT_READY) null else it.error,
+                )
+            }
+            refreshMemories()
+            openTrace()
+            runner.host.chat.observeMessages(conversationId).collect { messages ->
                 _state.update { it.copy(messages = messages) }
             }
         }
     }
 
     fun onInputChange(value: String) {
+        // 发送期间又改了草稿：失败回填时不能把用户新写的内容盖掉。
+        if (_state.value.sending) inputTouchedWhileSending = true
         _state.update { it.copy(input = value) }
     }
 
     fun send() {
         val text = _state.value.input.trim()
-        if (text.isEmpty() || _state.value.sending) return
-        job = viewModelScope.launch { runSend(card, text) }
+        // 结算还没落库时也发不出去：提示词可能读到旧状态，关玩法也可能还没生效。
+        if (text.isEmpty() || _state.value.sending || _state.value.settling) return
+        if (!_state.value.ready || conversationId == 0L) {
+            // 会话还没建好，或开场白还没写完：这时发出去会插在开场白前面，或带着空会话。
+            _state.update { it.copy(error = NOT_READY) }
+            return
+        }
+        val request = SendRequest(conversationId, loadedCharacterId, card, text)
+        inputTouchedWhileSending = false
+        job =
+            viewModelScope.launch {
+                _state.update {
+                    it.copy(
+                        input = "",
+                        sending = true,
+                        error = null,
+                        streamingText = "",
+                        playNotice = null,
+                    )
+                }
+                val outcome =
+                    try {
+                        runner.send(request, onExtracted = { refreshMemories() }) { partial ->
+                            _state.update { it.copy(streamingText = StoryOptions.parse(partial).prose) }
+                        }
+                    } catch (error: CancellationException) {
+                        // 没标成已落库的取消，按准备阶段处理，把刚清掉的草稿还回去。
+                        // 溯源回读发生在落库之后，那次取消必须自己带上已落库，不然发出去的话会被填回来。
+                        // 已经落库，或等待期间又写了新的，就保持现在的输入框。
+                        val userSaved = (error as? SendStopped)?.userSaved == true
+                        val restore = !userSaved && !inputTouchedWhileSending
+                        _state.update {
+                            it.copy(
+                                streamingText = "",
+                                sending = false,
+                                input = if (restore) text else it.input,
+                            )
+                        }
+                        // 结果句已经在半截回复里时，宿主会确认这次判定。
+                        // 取消会跳过下面的刷新，界面就会继续写着「下一次回复会补上」。
+                        // 刷新再失败也不能换掉这次取消，否则读库异常会穿出协程把应用带崩。
+                        TurnRecovery.keepCancellation(error) { refreshMemories() }
+                    }
+                _state.update {
+                    // 用户这句话没落库就失败了：把刚清掉的草稿还回去，别让它凭空消失。
+                    // 但等待期间用户又写了新的，就保留新的：盖掉等于把用户刚写的话弄丢。
+                    val restore = outcome.error != null && !outcome.userSaved && !inputTouchedWhileSending
+                    it.copy(
+                        streamingText = "",
+                        sending = false,
+                        error = outcome.error,
+                        trace = outcome.trace ?: it.trace,
+                        input = if (restore) text else it.input,
+                    )
+                }
+                refreshMemories()
+            }
     }
 
     fun stop() {
         job?.cancel()
+    }
+
+    /**
+     * 写入状态或发起检定。模型回复不会走到这里。
+     *
+     * 聊天页不再调用 [PlayAction.SetEnabled]。库里原来开着的会话仍开着，没开过的也不改成真。
+     * 界面不画开关，不代表这一轮突然不再注入已经开着的状态。
+     * 结算没完成时再来一次直接丢掉，避免同一次判定被扣两遍。
+     */
+    @Suppress("TooGenericExceptionCaught")
+    fun play(action: PlayAction) {
+        if (conversationId == 0L || _state.value.sending || _state.value.settling) return
+        if (action is PlayAction.SetEnabled) {
+            val enabled = action.enabled
+            if (_state.value.playEnabled != enabled) {
+                viewModelScope.launch {
+                    _state.update { it.copy(settling = true) }
+                    try {
+                        runner.host.chat.setPlayEnabled(conversationId, enabled)
+                        refreshMemories()
+                        _state.update { it.copy(playNotice = null) }
+                    } catch (error: Exception) {
+                        // 什么异常都要变成一条错误：漏出去的异常会当场把应用带崩。
+                        _state.update { it.copy(error = error.message ?: PLAY_FAILED) }
+                    } finally {
+                        _state.update { it.copy(settling = false) }
+                    }
+                }
+            }
+        } else {
+            val seed = conversationId xor _state.value.messages.size.toLong()
+            val now = System.currentTimeMillis()
+            val notice =
+                if (action is PlayAction.Write) {
+                    PlayCopy.wrote(action.path, action.value)
+                } else {
+                    PlayCopy.SETTLED
+                }
+            _state.update { it.copy(settling = true, error = null, playNotice = null) }
+            viewModelScope.launch {
+                try {
+                    val error =
+                        PlayActions.run(
+                            store = runner.host.play,
+                            conversationId = conversationId,
+                            action = action,
+                            seed = seed,
+                            now = now,
+                        )
+                    refreshMemories()
+                    if (error != null) {
+                        _state.update { it.copy(error = error) }
+                    } else {
+                        _state.update { it.copy(playNotice = notice) }
+                    }
+                } catch (error: Exception) {
+                    // 什么异常都要变成一条错误：漏出去的异常会当场把应用带崩。
+                    _state.update { it.copy(error = error.message ?: PLAY_FAILED) }
+                } finally {
+                    _state.update { it.copy(settling = false) }
+                }
+            }
+        }
+    }
+
+    /** 锁定之后，抽取不能把这条作废。再点一次解开。 */
+    @Suppress("TooGenericExceptionCaught")
+    fun lock(id: Long) {
+        viewModelScope.launch {
+            val fact = _state.value.memories.firstOrNull { it.id == id } ?: return@launch
+            val next = if (fact.status == FactStatus.LOCKED) FactStatus.ACTIVE else FactStatus.LOCKED
+            try {
+                runner.host.memories.setStatus(id, next)
+                refreshMemories()
+            } catch (error: Exception) {
+                // 锁定写不进去也要给一条错误，不能把异常抛出去把应用带崩。
+                _state.update { it.copy(error = error.message ?: PLAY_FAILED) }
+            }
+        }
     }
 
     /**
@@ -99,73 +260,72 @@ class ChatViewModel(
      */
     private suspend fun backfillWorldBook(characterId: Long) {
         val embedded = card.characterBook?.let { WorldBookParser.parse(it) } ?: return
-        worldBookRepository.ensureForCharacter(characterId, embedded)
+        runner.host.books.ensureForCharacter(characterId, embedded)
     }
 
-    private suspend fun runSend(
-        currentCard: CharacterCard,
-        text: String,
-    ) {
-        _state.update { it.copy(input = "", sending = true, error = null, streamingText = "") }
-        var assembly: PromptAssembly? = null
-        var accumulated = ""
-        try {
-            // 先取提供商：没配置就早点失败，别把用户消息先写进库。
-            val provider = providerRepository.firstEnabled() ?: error("还没有配置模型提供商，先去设置里加一个。")
-            val history = chatRepository.listMessages(conversationId)
-            chatRepository.appendMessage(conversationId, MessageRole.USER, text)
-            val built =
-                PromptBuilder.build(
-                    PromptRequest(
-                        card = currentCard,
-                        history = history,
-                        userInput = text,
-                        macros = MacroContext.of(currentCard, settingsRepository.getUserName()),
-                        worldBook = worldBookRepository.getForCharacter(loadedCharacterId),
-                        contextTokens = provider.contextTokens,
-                    ),
-                )
-            assembly = built
-            val request = LlmRequest(built.messages.map { LlmMessage(it.role, it.content) })
-            val client = client(provider)
-            client.stream(request).collect { chunk ->
-                if (chunk.done) return@collect
-                accumulated += chunk.content
-                _state.update { it.copy(streamingText = accumulated) }
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun conversationOf(characterId: Long): Long {
+        val existing = runner.host.chat.observeConversations(characterId).first()
+        val found = existing.firstOrNull()
+        val id =
+            if (found != null) {
+                found.id
+            } else {
+                val created =
+                    runner.host.chat.createConversation(
+                        characterId,
+                        card.name,
+                        runner.host.settings.memoryEnabledByDefault(),
+                    )
+                val bookId = runner.host.books.idForCharacter(characterId)
+                if (bookId != null) runner.host.bindings.bindWorldBook(created, bookId)
+                created
             }
-            saveAssistant(built, accumulated)
-            _state.update { it.copy(streamingText = "", sending = false, trace = built.trace) }
-        } catch (error: CancellationException) {
-            assembly?.let { saveAssistant(it, accumulated) }
-            _state.update { it.copy(streamingText = "", sending = false) }
-            throw error
-        } catch (error: IOException) {
-            _state.update { it.copy(streamingText = "", sending = false, error = error.message) }
-        } catch (error: IllegalStateException) {
-            _state.update { it.copy(streamingText = "", sending = false, error = error.message) }
+        // 会话 id 还没交给发送。开场白写完再返回，玩家的第一句才会接在它后面。
+        // 写入失败不能把打开聊天的协程打崩：这条会话还是空的，下次打开可以再写。
+        try {
+            GreetingSeed.place(
+                runner.host.chat,
+                id,
+                card,
+                runner.host.settings.getUserName(),
+                alreadyStarted = found?.activeLeafMessageId != null,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (ignored: Exception) {
+            _state.update { it.copy(error = GREETING_FAILED) }
+        }
+        return id
+    }
+
+    private suspend fun refreshMemories() {
+        val memories = runner.host.memories.listVisible(conversationId)
+        val conversation = runner.host.chat.conversation(conversationId)
+        val cells = runner.host.play.cells(conversationId)
+        val check = runner.host.play.latestCheck(conversationId)
+        _state.update {
+            it.copy(
+                memories = memories,
+                playEnabled = conversation?.playEnabled == true,
+                playRows = PlaySheet.rows(cells),
+                checkText = check?.let(PlayCopy::checkLine),
+                checkPending = check?.pendingPrompt == true,
+            )
         }
     }
 
-    private suspend fun conversationOf(characterId: Long): Long {
-        val existing = chatRepository.observeConversations(characterId).first()
-        return existing.firstOrNull()?.id ?: chatRepository.createConversation(characterId, card.name)
+    private suspend fun openTrace() {
+        val messages = runner.host.chat.listMessages(conversationId)
+        val ledger = runner.host.ledgers.latest(conversationId, Phase.MAIN)
+        val stored = messages.lastOrNull { it.traceJson != null }?.traceJson?.let { InjectionTrace.fromJson(it) }
+        val trace = ledger?.let { LedgerView.trace(it, messages) } ?: stored
+        if (trace != null) _state.update { it.copy(trace = trace) }
     }
 
-    private fun client(provider: ProviderEntity): LlmClient {
-        val apiKey = providerRepository.apiKey(provider.id)
-        if (apiKey.isNullOrBlank()) error("这个提供商还没有填 API key。")
-        return LlmClient(httpClient, provider.baseUrl, provider.model, apiKey)
-    }
-
-    private suspend fun saveAssistant(
-        assembly: PromptAssembly,
-        content: String,
-    ) {
-        chatRepository.appendMessage(
-            conversationId = conversationId,
-            role = MessageRole.ASSISTANT,
-            content = content,
-            traceJson = assembly.trace.toJson(),
-        )
+    private companion object {
+        const val NOT_READY = "会话还没准备好，稍等一下再发。"
+        const val GREETING_FAILED = "开场白没能写上。可以直接开始，退出后再进来会再试一次。"
+        const val PLAY_FAILED = "这一步没能完成，稍后再试。"
     }
 }

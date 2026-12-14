@@ -87,6 +87,8 @@ object WorldBookParser {
         fallbackUid: Int,
     ): WorldBookEntry {
         val extensions = obj["extensions"] as? JsonObject
+        // mistbell 留在 extensionExtras 里原样导出，这里只多读一份给匹配用。
+        val mistbell = extensions.mistbellFields()
         return WorldBookEntry(
             uid = obj.jsonInt("uid") ?: fallbackUid,
             comment = obj.jsonText("comment") ?: "",
@@ -109,6 +111,9 @@ object WorldBookParser {
             ignoreBudget = extensions?.jsonBool("ignore_budget", "ignoreBudget"),
             extras = extrasOf(obj, ENTRY_KEYS),
             extensionExtras = extensions?.let { extrasOf(it, EXTENSION_KEYS) },
+            visibility = mistbell.visibility,
+            revealKeys = mistbell.revealKeys,
+            revealBy = mistbell.revealBy,
         )
     }
 

@@ -12,6 +12,8 @@ import kotlin.random.Random
 data class ScanMessage(
     val name: String = "",
     val text: String,
+    /** 空字符串表示调用方没标角色。揭示按角色过滤时，这种消息不算玩家说的，也不算角色说的。 */
+    val role: String = "",
 )
 
 /**
@@ -43,22 +45,12 @@ data class WorldBookMatch(
  * 世界书触发：按关键词从书里挑出这一轮该注入的条目。
  *
  * 只做基础档（对齐 FOUNDATION 里 world-info.js 的那几条）：主键与次键门控、constant、
- * 大小写与全字、正则键、概率、扫描深度。@D、sticky、分组竞争、递归扫描都不做。
+ * 大小写与全字、正则键、概率、扫描深度。键的匹配在 [WorldBookKeys]，揭示走同一套。
+ * @D、sticky、分组竞争、递归扫描都不做。
  */
 object WorldBookMatcher {
     /** 酒馆 world_info_scan_depth 的默认值：只看最近两条消息。 */
     const val DEFAULT_SCAN_DEPTH = 2
-
-    /** 正则键 flags 到 JVM 选项的映射；g 对"是否命中"没有影响，认下但不管。 */
-    private val FLAG_OPTIONS =
-        mapOf(
-            'i' to RegexOption.IGNORE_CASE,
-            'm' to RegexOption.MULTILINE,
-            's' to RegexOption.DOT_MATCHES_ALL,
-        )
-
-    /** 认得的 flag；不在这里的（u / y / v / d）在 JVM 上没有等价语义，整条键按字面量处理。 */
-    private val SUPPORTED_FLAGS = FLAG_OPTIONS.keys + 'g'
 
     /**
      * 掷骰走注入的 [random]：默认真随机，测试里换成定值，概率语义才能回归。
@@ -148,57 +140,14 @@ object WorldBookMatcher {
         text: String,
         entry: WorldBookEntry,
     ): List<String> {
-        return keys.filter { it.isNotBlank() && keyMatches(it, text, entry) }
-    }
-
-    /**
-     * 一个键是否命中扫描文本。
-     *
-     * 正则键（/pattern/flags）的 flags 盖掉条目上的大小写与全字开关；其余按键上的开关走，
-     * 大小写与全字为 null 时按关处理（应用内没有全局开关）。
-     */
-    private fun keyMatches(
-        key: String,
-        text: String,
-        entry: WorldBookEntry,
-    ): Boolean {
-        val regex = regexKeyOf(key)
-        if (regex != null) return regex.containsMatchIn(text)
-        return literalMatches(key, text, entry.caseSensitive == true, entry.matchWholeWords == true)
-    }
-
-    /**
-     * 解析正则键 /pattern/flags；认不出来或编译失败就返回 null，调用方退回字面量匹配。
-     *
-     * flags 只认 i / m / s 三个语义明确的；g 对"是否命中"没有影响，认下但不管。
-     * 缺右斜杠的写法（如 /abc）不算正则键，同样退回字面量。
-     * 其余（u / y / v / d）在 JVM 上没有等价语义，按字面量处理——宁可少触发，也不猜。
-     */
-    private fun regexKeyOf(key: String): Regex? {
-        val end = key.lastIndexOf('/')
-        val isRegexKey = key.startsWith("/") && end > 1
-        val flags = if (isRegexKey) key.substring(end + 1) else ""
-        val options = flags.mapNotNull { FLAG_OPTIONS[it] }.toSet()
-        val supported = isRegexKey && flags.all { it in SUPPORTED_FLAGS }
-        return if (supported) runCatching { Regex(key.substring(1, end), options) }.getOrNull() else null
-    }
-
-    /**
-     * 字面量键。
-     *
-     * 全字开关只对单词键生效（FOUNDATION：全字匹配仅单词 key 走 (?:^|\W) 边界）；
-     * 带空格的短语键仍按子串匹配，否则"旧书店 的规矩"这类键永远匹配不上。
-     */
-    private fun literalMatches(
-        key: String,
-        text: String,
-        caseSensitive: Boolean,
-        wholeWords: Boolean,
-    ): Boolean {
-        val wholeWord = wholeWords && key.none { it.isWhitespace() }
-        if (!wholeWord) return text.contains(key, ignoreCase = !caseSensitive)
-        val options = if (caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
-        val pattern = "(?:^|\\W)" + Regex.escape(key) + "(?:$|\\W)"
-        return Regex(pattern, options).containsMatchIn(text)
+        return keys.filter { key ->
+            key.isNotBlank() &&
+                WorldBookKeys.matches(
+                    key,
+                    text,
+                    entry.caseSensitive == true,
+                    entry.matchWholeWords == true,
+                )
+        }
     }
 }

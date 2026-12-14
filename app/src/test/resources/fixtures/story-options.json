@@ -1,0 +1,14 @@
+{
+  "replies": [
+    {"id": "prose", "text": "店里只有一盏灯。"},
+    {"id": "two", "text": "店里只有一盏灯。\n```mistbell-options\n- 去柜台问价\n- 先离开\n```"},
+    {"id": "three", "text": "店里只有一盏灯。\n```mistbell-options\n- 留下\n- 出门\n- 上楼\n```"},
+    {"id": "four", "text": "店里只有一盏灯。\n```mistbell-options\n- 甲\n- 乙\n- 丙\n- 丁\n```"},
+    {"id": "one", "text": "店里只有一盏灯。\n```mistbell-options\n- 只有一条\n```"},
+    {"id": "duplicate", "text": "店里只有一盏灯。\n```mistbell-options\n- 留下\n- 留下\n```"},
+    {"id": "blank", "text": "店里只有一盏灯。\n```mistbell-options\n- \n- 出门\n```"},
+    {"id": "five", "text": "店里只有一盏灯。\n```mistbell-options\n- 甲\n- 乙\n- 丙\n- 丁\n- 戊\n```"},
+    {"id": "tail", "text": "店里只有一盏灯。\n```mistbell-options\n- 去柜台问价\n- 先离开\n```\n还有一句"},
+    {"id": "stuck", "text": "店里只有一盏灯。\n```mistbell-options - 去柜台问价\n- 先离开\n```"}
+  ]
+}

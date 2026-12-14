@@ -60,6 +60,16 @@ data class WorldBookEntry(
     val extras: JsonObject? = null,
     /** extensions 里没被识别的键，原样导出。 */
     val extensionExtras: JsonObject? = null,
+    /**
+     * 角色现在知不知道这条。默认已知，没写这个字段的旧书行为不变。
+     *
+     * 隐藏时要等 [revealKeys] 在活跃路径上出现才参与触发。揭示结果不放在字段里，
+     * 它由路径现算，所以换一条分支不会把另一支已经说破的谜底带过来。
+     */
+    val visibility: EntryVisibility = EntryVisibility.KNOWN,
+    val revealKeys: List<String> = emptyList(),
+    /** 谁说出揭示词才算。默认路径上任何一句都可以。 */
+    val revealBy: RevealBy = RevealBy.ANY,
 ) {
     val position: WorldBookPosition get() = WorldBookPosition.fromNumeric(positionNumeric)
 }
@@ -100,6 +110,25 @@ enum class WorldBookPosition {
             return WorldBookPosition.entries.getOrNull(value) ?: UNKNOWN
         }
     }
+}
+
+/**
+ * 条目对角色是否已知。只有 hidden 会挡住注入；不认识的值按已知处理，避免把旧书藏起来。
+ */
+enum class EntryVisibility {
+    KNOWN,
+    HIDDEN,
+}
+
+/**
+ * 揭示词要由谁说出来。
+ *
+ * 声明值与 `extensions.mistbell.reveal_by` 的字符串对应，不是数字枚举，可以加值但不能改已有名字的含义。
+ */
+enum class RevealBy {
+    ANY,
+    PLAYER,
+    CHARACTER,
 }
 
 /**

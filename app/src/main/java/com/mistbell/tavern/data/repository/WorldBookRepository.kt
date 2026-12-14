@@ -19,6 +19,14 @@ class WorldBookRepository(private val dao: WorldBookDao) {
         return WorldBookParser.parse(entity.bookJson)
     }
 
+    /** 会话绑定时只记这一行的 id。 */
+    suspend fun idForCharacter(characterId: Long): Long? = dao.getByCharacter(characterId)?.id
+
+    suspend fun getById(id: Long): WorldBook? {
+        val entity = dao.getById(id) ?: return null
+        return WorldBookParser.parse(entity.bookJson)
+    }
+
     /**
      * 导入卡时调用：整本覆盖，卡里没有世界书就把已有的删掉。
      *

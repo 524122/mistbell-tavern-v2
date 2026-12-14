@@ -1,0 +1,7 @@
+{
+  "phase": "EXTRACT",
+  "dialogue": "user: 我在书店上班",
+  "output": "{\"facts\":[{\"subject\":\"我\",\"relation\":\"works_at\",\"object\":\"书店\",\"type\":\"works_at\",\"raw\":\"我在书店上班\",\"importance\":0.6}]}",
+  "promptDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+  "sourceMessageId": 7
+}

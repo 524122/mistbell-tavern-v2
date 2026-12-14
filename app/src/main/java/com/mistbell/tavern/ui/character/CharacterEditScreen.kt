@@ -39,6 +39,7 @@ fun CharacterEditScreen(
             factory = viewModelFactory { CharacterEditViewModel(container.characterRepository) },
         )
     val card by viewModel.card.collectAsStateWithLifecycle()
+    val nameError by viewModel.nameError.collectAsStateWithLifecycle()
     LaunchedEffect(characterId) { viewModel.load(characterId) }
 
     Scaffold(
@@ -54,7 +55,7 @@ fun CharacterEditScreen(
             modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            CharacterForm(card = card, onChange = viewModel::update)
+            CharacterForm(card = card, nameError = nameError, onChange = viewModel::update)
         }
     }
 }
@@ -62,9 +63,10 @@ fun CharacterEditScreen(
 @Composable
 private fun CharacterForm(
     card: CharacterCard,
+    nameError: String?,
     onChange: ((CharacterCard) -> CharacterCard) -> Unit,
 ) {
-    CardField("名字", card.name, singleLine = true) { value -> onChange { it.copy(name = value) } }
+    CardField("名字", card.name, singleLine = true, error = nameError) { value -> onChange { it.copy(name = value) } }
     CardField("角色描述", card.description) { value -> onChange { it.copy(description = value) } }
     CardField("性格", card.personality) { value -> onChange { it.copy(personality = value) } }
     CardField("场景", card.scenario) { value -> onChange { it.copy(scenario = value) } }
@@ -84,6 +86,7 @@ private fun CardField(
     label: String,
     value: String,
     singleLine: Boolean = false,
+    error: String? = null,
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
@@ -91,6 +94,9 @@ private fun CardField(
         onValueChange = onChange,
         label = { Text(label) },
         singleLine = singleLine,
+        isError = error != null,
+        // 没有错误就不占 supportingText 的位置：空插槽照样把表单撑长。
+        supportingText = if (error == null) null else ({ Text(error) }),
         modifier = Modifier.fillMaxWidth(),
     )
 }

@@ -167,3 +167,16 @@ ktlint {
     verbose.set(true)
     outputToConsole.set(true)
 }
+
+// 真实录制不进 checkAll。只有 -Pmistbell.eval.live=1 时单测才会打模型。
+// 会话和模型写进任务输入：否则改了环境变量，Gradle 仍把测试当最新，不会再请求。
+// 密钥不进输入，避免进配置缓存。
+def evalLive = providers.gradleProperty("mistbell.eval.live").orElse("0")
+def evalSessions = providers.environmentVariable("MISTBELL_EVAL_SESSIONS").orElse("")
+def evalModel = providers.environmentVariable("MISTBELL_EVAL_MODEL").orElse("")
+tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+    inputs.property("mistbell.eval.live", evalLive)
+    inputs.property("mistbell.eval.sessions", evalSessions)
+    inputs.property("mistbell.eval.model", evalModel)
+    systemProperty("mistbell.eval.live", evalLive.get())
+}

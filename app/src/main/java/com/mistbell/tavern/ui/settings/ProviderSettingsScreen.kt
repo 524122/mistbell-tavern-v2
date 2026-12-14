@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -22,10 +23,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,6 +56,7 @@ private data class ProviderActions(
     val onEdit: (ProviderEntity) -> Unit,
     val onDelete: (Long) -> Unit,
     val onSave: () -> Unit,
+    val urlError: String?,
 )
 
 /**
@@ -69,8 +75,12 @@ fun ProviderSettingsScreen(
             factory = viewModelFactory { ProviderSettingsViewModel(container.providerRepository) },
         )
     val providers by viewModel.providers.collectAsStateWithLifecycle()
+    val urlError by viewModel.urlError.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<ProviderEntity?>(null) }
     var form by remember { mutableStateOf(ProviderFormState()) }
+    // 表单序号：换编辑对象、存完回到新建，序号都变一次，表单里的明文状态跟着重来。
+    // 只看编辑对象的编号不够：新建时它一直是 0，连续新建两个就会带着明文。
+    var formSerial by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(editing) {
         editing?.let { form = ProviderFormState(name = it.name, baseUrl = it.baseUrl, model = it.model) }
@@ -87,37 +97,54 @@ fun ProviderSettingsScreen(
         ProviderSettingsContent(
             providers = providers,
             form = form,
+            // 表单换了就要重来一次：明文状态不能从一个提供商带到另一个。
+            resetKey = formSerial.toLong(),
             padding = padding,
             actions =
                 ProviderActions(
-                    onFormChange = { form = it },
-                    onEdit = { editing = it },
+                    onFormChange = {
+                        form = it
+                        viewModel.clearUrlError()
+                    },
+                    onEdit = {
+                        editing = it
+                        formSerial += 1
+                        viewModel.clearUrlError()
+                    },
                     onDelete = viewModel::delete,
                     onSave = {
-                        viewModel.save(
-                            ProviderEntity(
-                                id = editing?.id ?: 0L,
-                                name = form.name.ifBlank { "默认提供商" },
-                                baseUrl = form.baseUrl,
-                                model = form.model,
-                                enabled = editing?.enabled ?: true,
-                                createdAt = editing?.createdAt ?: System.currentTimeMillis(),
-                                contextTokens = editing?.contextTokens ?: ProviderEntity.DEFAULT_CONTEXT_TOKENS,
-                            ),
-                            form.apiKey,
-                        )
-                        editing = null
-                        form = ProviderFormState()
+                        // 地址不合法时留下表单。存成之后回到新建，明文状态也跟着重新遮罩。
+                        if (viewModel.save(providerFromForm(editing, form), form.apiKey)) {
+                            editing = null
+                            form = ProviderFormState()
+                            formSerial += 1
+                        }
                     },
+                    urlError = urlError,
                 ),
         )
     }
 }
 
+private fun providerFromForm(
+    editing: ProviderEntity?,
+    form: ProviderFormState,
+): ProviderEntity =
+    ProviderEntity(
+        id = editing?.id ?: 0L,
+        name = form.name.ifBlank { "默认提供商" },
+        baseUrl = form.baseUrl,
+        model = form.model,
+        enabled = editing?.enabled ?: true,
+        createdAt = editing?.createdAt ?: System.currentTimeMillis(),
+        contextTokens = editing?.contextTokens ?: ProviderEntity.DEFAULT_CONTEXT_TOKENS,
+    )
+
 @Composable
 private fun ProviderSettingsContent(
     providers: List<ProviderEntity>,
     form: ProviderFormState,
+    resetKey: Long,
     padding: PaddingValues,
     actions: ProviderActions,
 ) {
@@ -137,7 +164,12 @@ private fun ProviderSettingsContent(
                 onDelete = { actions.onDelete(provider.id) },
             )
         }
-        ProviderForm(form = form, onChange = actions.onFormChange)
+        ProviderForm(
+            form = form,
+            resetKey = resetKey,
+            urlError = actions.urlError,
+            onChange = actions.onFormChange,
+        )
         Button(onClick = actions.onSave) { Text("保存提供商") }
     }
 }
@@ -166,6 +198,8 @@ private fun ProviderRow(
 @Composable
 private fun ProviderForm(
     form: ProviderFormState,
+    resetKey: Long,
+    urlError: String?,
     onChange: (ProviderFormState) -> Unit,
 ) {
     OutlinedTextField(
@@ -180,6 +214,8 @@ private fun ProviderForm(
         onValueChange = { value -> onChange(form.copy(baseUrl = value)) },
         label = { Text("接口地址（例如 https://example.com/v1）") },
         singleLine = true,
+        isError = urlError != null,
+        supportingText = urlError?.let { message -> { Text(message) } },
         modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
@@ -189,11 +225,21 @@ private fun ProviderForm(
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
+    // 默认遮罩：Keystore 只保护存下来的密文，保护不了正在屏幕上显示的明文。
+    // 录屏、投屏或旁人看一眼就泄露了，要看再点「显示」。
+    // 换了一个提供商、或者存完回到新建，明文状态都跟着重来：
+    // 不然上一个提供商的明文会留在新表单里。
+    var showKey by remember(resetKey) { mutableStateOf(false) }
     OutlinedTextField(
         value = form.apiKey,
         onValueChange = { value -> onChange(form.copy(apiKey = value)) },
         label = { Text("API key（存进系统 Keystore）") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
+        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") }
+        },
     )
 }
