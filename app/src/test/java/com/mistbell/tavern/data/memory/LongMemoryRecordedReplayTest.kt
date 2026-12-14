@@ -4,7 +4,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
@@ -15,21 +14,28 @@ class LongMemoryRecordedReplayTest {
     @Test
     fun frozenLongLogReplaysAndMatchesStoredMetrics() {
         val stream = javaClass.classLoader?.getResourceAsStream("fixtures/long-memory-log.json")
-        assumeTrue("还没有 132 轮长会话的真实录制", stream != null)
         val log =
-            requireNotNull(stream).bufferedReader(Charsets.UTF_8).use { reader ->
-                LongMemoryLogs.decode(reader.readText())
-            }
+            requireNotNull(stream) {
+                "缺少 fixtures/long-memory-log.json：132 轮真实录制必须随仓库提交，或先重录"
+            }.bufferedReader(Charsets.UTF_8).use { reader -> LongMemoryLogs.decode(reader.readText()) }
         val summary = LongMemoryReport.writeRecorded(LongMemoryRecordedRun.replay(log), log.model)
 
         assertEquals(LongMemoryFixture.TURNS, log.turns)
         assertEquals(LongMemoryFixture.TURNS / LongMemoryFixture.INTERVAL, log.batches.size)
+        assertTrue(log.targetHits >= 0 && log.targetChecks > 0)
         assertEquals(log.targetHits, summary.targetHits)
         assertEquals(log.targetChecks, summary.targetChecks)
         assertEquals(log.indirectHits, summary.indirectHits)
         assertEquals(log.indirectTerms, summary.indirectTerms)
         assertEquals(log.staleHitProbes, summary.staleHitProbes)
         assertEquals(log.staleProbes, summary.staleProbes)
+        assertEquals(9, summary.probes)
+        assertEquals(9, summary.effectiveProbes)
+        assertEquals(5, summary.branchChecks)
+        assertEquals(0, summary.branchLeaks)
+        assertTrue(summary.branchAControl)
+        assertEquals(0, summary.lockMisfires)
+        assertTrue(summary.lockedConflictKept)
     }
 
     @Test
