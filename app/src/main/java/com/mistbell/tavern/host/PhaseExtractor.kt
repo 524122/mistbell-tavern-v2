@@ -69,7 +69,9 @@ class PhaseExtractor(
         // 这是抽取开始时的快照。等模型的这段时间里玩家可能把某条锁上。
         // 作废只改库里仍是 active 的行，不会按这份旧快照把锁拆掉。
         val existing = host.memories.listAll(job.conversationId)
-        val update = FactLifecycle.integrate(existing, askExtract(client, job))
+        val extracted = askExtract(client, job)
+        val activeIds = host.chat.listActivePath(job.conversationId).map { it.id }.toSet()
+        val update = FactLifecycle.integrate(existing, extracted, activeIds)
         host.memories.applyLifecycle(job.conversationId, update)
         askLink(client, job, existing, update)
     }

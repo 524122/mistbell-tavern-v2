@@ -79,6 +79,54 @@ class FactLifecycleTest {
     }
 
     @Test
+    fun cancelledPreferenceOnlyRetiresTheSameCategory() {
+        val rain = fact(1, "林岚", "likes", "春雨", "林岚喜欢春雨")
+        val tea = fact(2, "林岚", "likes", "茶", "林岚喜欢喝茶")
+        val peanut = fact(3, "林岚", "dislikes", "花生", "林岚不喜欢吃花生")
+        val cancel = fact(0, "林岚", "has_preference", "不喜欢任何季节（取消了偏好）", "林岚什么季节都不喜欢")
+
+        val update = FactLifecycle.integrate(listOf(rain, tea, peanut), listOf(cancel))
+
+        assertEquals(listOf(1L), update.supersedeIds)
+        assertEquals(1, update.inserts.size)
+    }
+
+    @Test
+    fun cancelledPreferenceLeavesOffPathRowsAlone() {
+        val onPath = fact(1, "林岚", "likes", "春雨", "林岚喜欢春雨").copy(sourceMessageId = 10L)
+        val offPath = fact(2, "林岚", "likes", "冬雪", "林岚喜欢冬雪").copy(sourceMessageId = 20L)
+        val cancel = fact(0, "林岚", "has_preference", "不喜欢任何季节（取消了偏好）", "林岚什么季节都不喜欢")
+
+        val update = FactLifecycle.integrate(listOf(onPath, offPath), listOf(cancel), setOf(10L))
+
+        assertEquals(listOf(1L), update.supersedeIds)
+    }
+
+    @Test
+    fun restatingMultiValueDoesNotRetireAnotherValue() {
+        val tea = fact(1, "角色", "likes", "茶", "角色喜欢茶")
+        val bread = fact(2, "角色", "likes", "面包", "角色喜欢面包")
+        val again = fact(0, "角色", "likes", "茶", "这杯茶我还是喜欢")
+
+        val update = FactLifecycle.integrate(listOf(tea, bread), listOf(again))
+
+        assertTrue(update.supersedeIds.isEmpty())
+        assertTrue(update.inserts.isEmpty())
+    }
+
+    @Test
+    fun repeatedCancellationKeepsOneActiveDeclaration() {
+        val cancel = fact(1, "林岚", "has_preference", "什么季节都不喜欢", "林岚什么季节都不喜欢")
+        val autumn = fact(2, "林岚", "likes", "秋天", "林岚喜欢秋天")
+        val again = fact(0, "林岚", "has_preference", "什么季节都不喜欢", "林岚什么季节都不喜欢")
+
+        val update = FactLifecycle.integrate(listOf(cancel, autumn), listOf(again))
+
+        assertEquals(listOf(2L), update.supersedeIds)
+        assertTrue(update.inserts.isEmpty())
+    }
+
+    @Test
     fun otherRelationDoesNotTouchOldRows() {
         val old = fact(1, "路人", "other", "路灯")
         val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "路人", "other", "月亮")))
