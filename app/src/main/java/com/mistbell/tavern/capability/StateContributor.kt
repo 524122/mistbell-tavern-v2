@@ -24,12 +24,18 @@ object StateContributor {
     fun contribute(input: AssemblyInput): List<Contribution> {
         val play = input.play
         if (!play.include) return emptyList()
-        val visible =
-            Contribution(
-                Slot.STATE,
-                0,
-                Piece("当前状态", SOURCE, STATE_KIND, visibleText(play.cells), PromptRoles.SYSTEM),
-            )
+        val state =
+            if (play.includeState) {
+                listOf(
+                    Contribution(
+                        Slot.STATE,
+                        0,
+                        Piece("当前状态", SOURCE, STATE_KIND, visibleText(play.cells), PromptRoles.SYSTEM),
+                    ),
+                ) + hidden(play.cells)
+            } else {
+                emptyList()
+            }
         val check =
             play.check?.let { stored ->
                 Contribution(
@@ -38,7 +44,7 @@ object StateContributor {
                     Piece("判定", SOURCE, CHECK_KIND, checkText(stored), PromptRoles.SYSTEM),
                 )
             }
-        return listOfNotNull(visible, check) + hidden(play.cells)
+        return state + listOfNotNull(check)
     }
 
     /**

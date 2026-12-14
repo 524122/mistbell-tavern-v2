@@ -20,6 +20,7 @@ import com.mistbell.tavern.host.PlayAction
 import com.mistbell.tavern.host.PlayActions
 import com.mistbell.tavern.host.SendRequest
 import com.mistbell.tavern.host.SendStopped
+import com.mistbell.tavern.host.TurnRecovery
 import com.mistbell.tavern.host.TurnRunner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -148,7 +149,10 @@ class ChatViewModel(
                                 input = if (restore) text else it.input,
                             )
                         }
-                        throw error
+                        // 结果句已经在半截回复里时，宿主会确认这次判定。
+                        // 取消会跳过下面的刷新，界面就会继续写着「下一次回复会补上」。
+                        // 刷新再失败也不能换掉这次取消，否则读库异常会穿出协程把应用带崩。
+                        TurnRecovery.keepCancellation(error) { refreshMemories() }
                     }
                 _state.update {
                     // 用户这句话没落库就失败了：把刚清掉的草稿还回去，别让它凭空消失。
@@ -171,12 +175,11 @@ class ChatViewModel(
     }
 
     /**
-     * 玩家写入、发起检定，或打开玩法。模型回复不会走到这里。
+     * 写入状态或发起检定。模型回复不会走到这里。
      *
-     * 普通聊天是默认。开关落库期间也占 settling：不然关掉玩法还没写进库就能发送，这一轮仍会注入玩法。
-     * 关掉时界面不画 HUD，这一轮提示词也不带状态和判定。
-     * 已经结算、还没叙述的判定留着，再打开仍可以讲一次。
-     * 结算没完成时再点一次直接丢掉。
+     * 聊天页不再调用 [PlayAction.SetEnabled]。库里原来开着的会话仍开着，没开过的也不改成真。
+     * 界面不画开关，不代表这一轮突然不再注入已经开着的状态。
+     * 结算没完成时再来一次直接丢掉，避免同一次判定被扣两遍。
      */
     @Suppress("TooGenericExceptionCaught")
     fun play(action: PlayAction) {

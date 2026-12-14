@@ -5,43 +5,14 @@ package com.mistbell.tavern.capability
  *
  * 放在这里是为了不靠 Compose 也能核对：默认值和已经写下的 0 不是同一句话，
  * 待叙述的判定和更早的判定也不是同一句。
- * 顶栏写点击后的动作。回复还在生成时按钮不可点，并改成 [TOGGLE_LATER]。
- * 这是内置的一次试验检定，不从角色卡或当前剧情取目标。
+ * 玩家聊天不再提供开关。固定探路的说明留在开发验证里，不从角色卡或当前剧情取目标。
  */
 object PlayCopy {
-    const val OPEN_PLAY = "开启玩法"
-    const val CLOSE_PLAY = "关闭玩法"
-    const val TOGGLE_LATER = "回复结束后再切换"
-    const val INTRO = "体力、钱和姿态会跟着后面的回复走。探路的成败，留到下一次再讲。"
     const val SETTLED = "判定已结算。"
 
     /**
-     * 顶栏写点击后的动作。回复生成中不可点，并改成 [TOGGLE_LATER]。
-     * 本地结算同样不可点，但那时不是在等回复，文案仍是开启或关闭。
-     */
-    fun toggle(
-        sending: Boolean,
-        settling: Boolean,
-        playEnabled: Boolean,
-    ): Toggle {
-        val label =
-            if (sending) {
-                TOGGLE_LATER
-            } else if (playEnabled) {
-                CLOSE_PLAY
-            } else {
-                OPEN_PLAY
-            }
-        return Toggle(label, enabled = !sending && !settling)
-    }
-
-    class Toggle(
-        val label: String,
-        val enabled: Boolean,
-    )
-
-    /**
      * 难度和扣减跟内置检定走，不在这里另写死一份。
+     * 玩家界面不展示这句。场景条件还没有可靠来源。
      */
     val PROBE: String =
         "难度 " + BuiltInPlay.DIFFICULTY +
@@ -61,6 +32,15 @@ object PlayCopy {
                 val word = if (row.settled) "当前" else "默认"
                 row.label + " " + word + " " + shown(row.value)
             }
+    }
+
+    /**
+     * 只列已经写下的状态。没改过的默认体力、钱不出现在故事里。
+     */
+    fun settledSummary(rows: List<PlayRow>): String {
+        return rows
+            .filter { it.settled && !it.retired }
+            .joinToString(" · ") { row -> row.label + " " + shown(row.value) }
     }
 
     fun status(row: PlayRow): String = current(row) + "。" + owner(row)

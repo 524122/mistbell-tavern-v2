@@ -11,11 +11,13 @@ internal data class OpenPanels(
 /**
  * 聊天顶栏上的短句。
  *
- * 玩法开关留在顶栏。记得和注入溯源收进「更多」，避免和角色名抢同一行的宽度。
- * 面板开着时，菜单项写成「收起」，点一次就能关上。
+ * 记得和注入溯源收进「更多」，避免和角色名抢同一行的宽度。
+ * 玩法开关只有 [storySurface] 允许时才出现。面板开着时，菜单项写成「收起」。
  */
 object ChatBarCopy {
     const val MORE = "更多"
+    const val OPEN_PLAY = "开启玩法"
+    const val CLOSE_PLAY = "关闭玩法"
     const val TRACE = "注入溯源"
     const val HIDE_TRACE = "收起注入溯源"
 

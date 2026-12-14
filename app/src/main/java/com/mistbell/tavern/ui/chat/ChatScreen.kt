@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mistbell.tavern.capability.BuiltInPlay
 import com.mistbell.tavern.data.memory.FactStatus
 import com.mistbell.tavern.data.memory.MemoryFact
 import com.mistbell.tavern.data.prompt.InjectionTrace
@@ -56,10 +57,10 @@ import com.mistbell.tavern.host.PlayAction
 import com.mistbell.tavern.ui.viewModelFactory
 
 /**
- * 聊天页：消息列表 + 输入框 + 注入溯源面板。
+ * 聊天页：消息列表 + 输入框。记得和注入溯源从顶栏「更多」进。
  *
- * 普通聊天是默认。玩法关掉时不画 HUD，提示词里也不带状态和判定。
- * 打开之后才出现可收起的状态栏。
+ * 没有场景条件时不画开关、默认体力和固定探路。
+ * 已经写下的状态和还没讲完的判定仍留在消息上面，库里的开关原样保留。
  */
 @Composable
 fun ChatScreen(
@@ -77,6 +78,7 @@ fun ChatScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showTrace by remember { mutableStateOf(false) }
     var showMemory by remember { mutableStateOf(false) }
+    val surface = storySurface(state.playRows, state.checkPending, state.playNotice)
     LaunchedEffect(characterId) { viewModel.load(characterId) }
 
     Scaffold(
@@ -85,7 +87,6 @@ fun ChatScreen(
                 state = state,
                 panels = OpenPanels(showMemory, showTrace),
                 onBack = onBack,
-                onTogglePlay = { enabled -> viewModel.play(PlayAction.SetEnabled(enabled)) },
                 onPanels = { next ->
                     showMemory = next.memory
                     showTrace = next.trace
@@ -102,9 +103,10 @@ fun ChatScreen(
             // 消息区可以被压矮，但输入栏永远留在屏幕里。
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
                 val panelOpen = showMemory || showTrace
-                val budget = chatBudget(maxHeight, state.playEnabled, panelOpen, state.error != null, keyboardOpen())
+                val budget =
+                    chatBudget(maxHeight, surface.showConsequences, panelOpen, state.error != null, keyboardOpen())
                 Column(modifier = Modifier.fillMaxSize()) {
-                    PlayBar(state, viewModel, maxHeight = budget.hud)
+                    StoryChrome(surface, state, viewModel, budget.hud)
                     MessageList(
                         state = state,
                         onChoose = { label ->
@@ -124,28 +126,58 @@ fun ChatScreen(
 }
 
 /**
- * 普通聊天不画这条。打开玩法之后，提示词才同时带上状态和判定。
+ * 开关和探路只在 [StorySurface] 允许时出现。现在的场景条件不会把它们打开。
+ * 已经发生的变化没有探路按钮，也不能从这里改数值。
  */
 @Composable
-private fun PlayBar(
+private fun StoryChrome(
+    surface: StorySurface,
     state: ChatUiState,
     viewModel: ChatViewModel,
     maxHeight: Dp,
 ) {
-    if (!state.playEnabled) return
-    PlayHud(
-        state =
-            PlayHudState(
-                rows = state.playRows,
-                checkText = state.checkText,
-                notice = state.playNotice,
-                checkPending = state.checkPending,
-                enabled = !state.sending && !state.settling,
-            ),
-        maxHeight = maxHeight,
-        onWrite = { path, value -> viewModel.play(PlayAction.Write(path, value)) },
-        onProbe = { viewModel.play(PlayAction.Probe) },
-    )
+    if (surface.showSwitch) {
+        TextButton(onClick = { viewModel.play(PlayAction.SetEnabled(!state.playEnabled)) }) {
+            Text(if (state.playEnabled) ChatBarCopy.CLOSE_PLAY else ChatBarCopy.OPEN_PLAY)
+        }
+    }
+    if (surface.showConsequences) {
+        ConsequenceBar(state, surface.summary, maxHeight)
+    }
+    if (surface.showProbe) {
+        TextButton(onClick = { viewModel.play(PlayAction.Probe) }) {
+            Text(BuiltInPlay.CHECK_NAME)
+        }
+    }
+}
+
+/**
+ * 已经发生的变化。没有探路按钮，也不能从这里改数值。
+ * 待叙述的判定留在这里，下一轮仍由原来的结算讲一次，不重新掷。
+ */
+@Composable
+private fun ConsequenceBar(
+    state: ChatUiState,
+    summary: String,
+    maxHeight: Dp,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (summary.isNotEmpty()) {
+            Text(summary, style = MaterialTheme.typography.bodyMedium)
+        }
+        state.playNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (state.checkPending && !state.checkText.isNullOrBlank()) {
+            Text(state.checkText, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 @Composable

@@ -1,6 +1,7 @@
 package com.mistbell.tavern.ui.chat
 
 import com.mistbell.tavern.capability.BuiltInPlay
+import com.mistbell.tavern.capability.SkillCheck
 import com.mistbell.tavern.capability.StateCell
 import com.mistbell.tavern.capability.StoredCheck
 import com.mistbell.tavern.data.interop.CardJson
@@ -50,9 +51,16 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.Pipe
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,6 +72,9 @@ import org.junit.Test
 /** 结算还停在库里时再点一次，不能再开一轮检定。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModelPlayTest {
+    private var httpOverride: OkHttpClient? = null
+    private var memoryDaoOverride: MemoryDaoStub? = null
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -71,6 +82,8 @@ class ChatViewModelPlayTest {
 
     @After
     fun tearDown() {
+        httpOverride = null
+        memoryDaoOverride = null
         Dispatchers.resetMain()
     }
 
@@ -125,6 +138,73 @@ class ChatViewModelPlayTest {
             assertEquals("在吗", viewModel.state.value.input)
             assertNotNull(viewModel.state.value.error)
             assertFalse(viewModel.state.value.sending)
+        }
+
+    /**
+     * 结果句已经出现在半截回复里再点停止：宿主会确认这次判定。
+     * 取消不能把界面留在「下一次回复会补上」。
+     */
+    @Test
+    fun stopAfterTheResultSentenceClearsThePendingPrompt() =
+        runTest {
+            val sentence = SkillCheck.prose(PENDING)
+            val play = AcknowledgingPlayStore(PENDING)
+            httpOverride =
+                OkHttpClient.Builder().addInterceptor { chain ->
+                    hangingAfter(chain.request(), sentence)
+                }.build()
+            val viewModel = viewModel(play, baseUrl = "http://127.0.0.1:9/v1")
+            viewModel.load(CHARACTER)
+            assertTrue(viewModel.state.value.checkPending)
+
+            viewModel.onInputChange("在吗")
+            viewModel.send()
+            val streamed = System.currentTimeMillis() + WAIT_MILLIS
+            while (
+                !viewModel.state.value.streamingText.contains(sentence) &&
+                System.currentTimeMillis() < streamed
+            ) {
+                Thread.sleep(PAUSE_MILLIS)
+            }
+            assertTrue(viewModel.state.value.streamingText.contains(sentence))
+
+            viewModel.stop()
+            val stopped = System.currentTimeMillis() + WAIT_MILLIS
+            while (viewModel.state.value.sending && System.currentTimeMillis() < stopped) {
+                Thread.sleep(PAUSE_MILLIS)
+            }
+
+            assertFalse(viewModel.state.value.sending)
+            assertFalse(viewModel.state.value.checkPending)
+            assertFalse(viewModel.state.value.checkText.orEmpty().contains("还没讲"))
+            assertEquals(false, play.latestCheck(CONVERSATION)?.pendingPrompt)
+        }
+
+    /** 停止之后刷新读库失败：仍是原来的取消，不能换成读库异常穿出去。 */
+    @Test
+    fun stopStillCancelsWhenRefreshingMemoriesFails() =
+        runTest {
+            val escaped = mutableListOf<Throwable>()
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { _, error -> escaped += error }
+            try {
+                val gate = CompletableDeferred<Unit>()
+                memoryDaoOverride = MemoryDaoStub(failOnCall = MEMORY_REFRESH_AFTER_LOAD)
+                val viewModel = viewModel(GatePlayStore(), gate)
+                viewModel.load(CHARACTER)
+                viewModel.onInputChange("在吗")
+                viewModel.send()
+                assertTrue(viewModel.state.value.sending)
+
+                viewModel.stop()
+
+                assertFalse(viewModel.state.value.sending)
+                assertEquals("在吗", viewModel.state.value.input)
+                assertEquals(null, viewModel.state.value.error)
+                assertTrue(escaped.none { it !is CancellationException })
+            } finally {
+                Thread.setDefaultUncaughtExceptionHandler(previous)
+            }
         }
 
     /** 提供商还没选出来就点停止：用户消息没落库，原话要回到输入框。 */
@@ -283,15 +363,16 @@ class ChatViewModelPlayTest {
                     createdAt = NOW,
                 )
             }
-        val http =
-            if (hangSend == null) {
-                OkHttpClient()
-            } else {
-                OkHttpClient.Builder().addInterceptor { chain ->
-                    runBlocking { hangSend.await() }
-                    chain.proceed(chain.request())
-                }.build()
-            }
+        val client =
+            httpOverride
+                ?: if (hangSend == null) {
+                    OkHttpClient()
+                } else {
+                    OkHttpClient.Builder().addInterceptor { chain ->
+                        runBlocking { hangSend.await() }
+                        chain.proceed(chain.request())
+                    }.build()
+                }
         val secrets = SecretStub(provider?.let { API_KEY })
         val host =
             TurnHost(
@@ -299,10 +380,10 @@ class ChatViewModelPlayTest {
                 providers = ProviderRepository(ProviderDaoStub(providerGate, provider), secrets),
                 books = WorldBookRepository(WorldBookDaoStub()),
                 settings = SettingsRepository(SettingsDaoStub()),
-                memories = MemoryRepository(MemoryDaoStub()),
+                memories = MemoryRepository(memoryDaoOverride ?: MemoryDaoStub()),
                 bindings = BindingRepository(BindingDaoStub()),
                 ledgers = LedgerRepository(LedgerDaoStub()),
-                httpClient = http,
+                httpClient = client,
                 play = play,
             )
         val character =
@@ -347,6 +428,33 @@ class ChatViewModelPlayTest {
             conversationId: Long,
             checkId: Long,
         ) = Unit
+    }
+
+    /** 开局就有一次待叙述判定。确认之后 pending 落下，不再对界面说还没讲。 */
+    private class AcknowledgingPlayStore(
+        initial: StoredCheck,
+    ) : PlayStore {
+        private var check: StoredCheck? = initial
+
+        override suspend fun <T> transact(block: suspend PlayStore.() -> T): T = block()
+
+        override suspend fun cells(conversationId: Long): List<StateCell> = emptyList()
+
+        override suspend fun latestCheck(conversationId: Long): StoredCheck? = check
+
+        override suspend fun pendingCheck(conversationId: Long): StoredCheck? = check?.takeIf { it.pendingPrompt }
+
+        override suspend fun saveCell(write: CellWrite) = Unit
+
+        override suspend fun saveCheck(write: CheckWrite) = Unit
+
+        override suspend fun acknowledgePrompt(
+            conversationId: Long,
+            checkId: Long,
+        ) {
+            val current = check
+            if (current != null && current.id <= checkId) check = current.copy(pendingPrompt = false)
+        }
     }
 
     /** 存储不支持这个动作：抛一个不是数据库异常的错误。 */
@@ -539,8 +647,16 @@ class ChatViewModelPlayTest {
         ): LedgerEntity? = null
     }
 
-    private class MemoryDaoStub : MemoryDao {
-        override suspend fun listByConversation(conversationId: Long): List<MemoryEntity> = emptyList()
+    private class MemoryDaoStub(
+        private val failOnCall: Int = 0,
+    ) : MemoryDao {
+        private var reads = 0
+
+        override suspend fun listByConversation(conversationId: Long): List<MemoryEntity> {
+            reads += 1
+            if (failOnCall == reads) error("读记忆失败")
+            return emptyList()
+        }
 
         override suspend fun insert(entity: MemoryEntity): Long = entity.id
 
@@ -566,6 +682,50 @@ class ChatViewModelPlayTest {
         const val API_KEY = "sk-test"
         const val CHECK_ID = 1L
         const val NAME = "店员"
+        val PENDING =
+            StoredCheck(
+                roll = 4,
+                difficulty = BuiltInPlay.DIFFICULTY,
+                modifier = 8,
+                success = true,
+                changes = "",
+                id = CHECK_ID,
+                pendingPrompt = true,
+            )
+
+        /** 先吐出结果句，然后停住，让测试在结束标记之前点停止。 */
+        fun hangingAfter(
+            request: Request,
+            content: String,
+        ): Response {
+            val pipe = Pipe(PIPE_BYTES)
+            val sink = pipe.sink.buffer()
+            val event = """{"choices":[{"delta":{"content":"$content"}}]}"""
+            sink.writeUtf8("data: $event\n\n")
+            sink.flush()
+            val type = "text/event-stream".toMediaType()
+            return Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(HTTP_OK)
+                .message("OK")
+                .body(
+                    object : ResponseBody() {
+                        override fun contentType() = type
+
+                        override fun contentLength() = UNKNOWN_LENGTH
+
+                        override fun source() = pipe.source.buffer()
+                    },
+                ).build()
+        }
+
+        const val PIPE_BYTES = 1024L
+        const val HTTP_OK = 200
+        const val UNKNOWN_LENGTH = -1L
+
+        /** 打开会话读一次记忆，停止后再刷新是第二次。 */
+        const val MEMORY_REFRESH_AFTER_LOAD = 2
 
         /** 打开会话读一次，装配再读一次，第三次才是发完之后的溯源回读。 */
         const val TRACE_READ = 3

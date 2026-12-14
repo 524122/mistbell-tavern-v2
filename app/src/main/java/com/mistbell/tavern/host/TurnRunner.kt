@@ -348,16 +348,17 @@ class TurnRunner(
     }
 
     /**
-     * 玩法关着时交一份空的 [PlayPrompt]，也不记下判定。
+     * 玩法开着时带上状态格和还没叙述的判定。
      *
-     * 最近一次判定留给界面。这里只在玩法开着时带还没叙述过的那一次。
-     * 关掉再打开，没讲过的判定仍可以进下一次回复。
+     * 聊天里已经没有重新打开的入口。结算之后、发消息之前关掉玩法的旧会话，
+     * 挂着的那一次仍要在下一轮讲完：只注入已经落下的结果，不补默认状态，也不再掷、不再扣。
+     * 没有待叙述判定时，关掉的会话仍交一份空的 [PlayPrompt]。
      */
     private suspend fun playOf(
         conversationId: Long,
         enabled: Boolean,
     ): PromptPlay {
-        val pending = if (enabled) host.play.pendingCheck(conversationId) else null
+        val pending = host.play.pendingCheck(conversationId)
         val prompt =
             if (enabled) {
                 PlayPrompt(
@@ -365,6 +366,8 @@ class TurnRunner(
                     check = pending,
                     include = true,
                 )
+            } else if (pending != null) {
+                PlayPrompt(check = pending, include = true, includeState = false)
             } else {
                 PlayPrompt()
             }

@@ -35,21 +35,11 @@ class PlayCopyTest {
     }
 
     @Test
-    fun toggleNamesTheClickAndTheIntroStaysInTheScene() {
-        val off = PlayCopy.toggle(sending = false, settling = false, playEnabled = false)
-        val on = PlayCopy.toggle(sending = false, settling = false, playEnabled = true)
-        val waiting = PlayCopy.toggle(sending = true, settling = false, playEnabled = true)
-        val settling = PlayCopy.toggle(sending = false, settling = true, playEnabled = false)
+    fun settledSummaryLeavesOutUntouchedDefaults() {
+        val rows = PlaySheet.rows(listOf(StateCell(BuiltInPlay.VIGOR, "75")))
 
-        assertEquals("开启玩法", off.label)
-        assertTrue(off.enabled)
-        assertEquals("关闭玩法", on.label)
-        assertTrue(on.enabled)
-        assertEquals("回复结束后再切换", waiting.label)
-        assertFalse(waiting.enabled)
-        assertEquals("开启玩法", settling.label)
-        assertFalse(settling.enabled)
-        assertEquals("体力、钱和姿态会跟着后面的回复走。探路的成败，留到下一次再讲。", PlayCopy.INTRO)
+        assertEquals("体力 75", PlayCopy.settledSummary(rows))
+        assertTrue(PlayCopy.summary(rows).contains("默认"))
     }
 
     @Test

@@ -11,6 +11,8 @@ data class PlayPrompt(
     val cells: List<StateCell> = emptyList(),
     val check: StoredCheck? = null,
     val include: Boolean = cells.isNotEmpty() || check != null,
+    /** 为假时不交状态格。关掉玩法后只补讲已经落下的判定时用，避免空格子被写成默认体力。 */
+    val includeState: Boolean = true,
 )
 
 /**

@@ -225,9 +225,10 @@ class TurnRunnerMemoryTest {
         }
 
     @Test
-    fun closedPlayLeavesThePendingCheckOutOfThePrompt() =
+    fun closedPlayStillNarratesThePendingCheckOnce() =
         runTest {
             server.enqueue(sse("好。"))
+            server.enqueue(sse("又好。"))
             val play = NarratedPlayStore()
             play.addPending(VIGOR_LINE)
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -238,12 +239,22 @@ class TurnRunnerMemoryTest {
                         scope,
                     ) { CLOCK }
                 assertNull(runner.send(request(), onPartial = {}).error)
-                val sent = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
-                assertNotNull(sent)
-                val text = contents(sent!!.body.readUtf8())
-                assertFalse(text.contains(VIGOR_LINE))
+                val first = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(first)
+                val text = contents(first!!.body.readUtf8())
+                assertTrue(text.contains(VIGOR_LINE))
                 assertFalse(text.contains(STORED_VIGOR))
-                assertEquals(VIGOR_LINE, play.pendingCheck(CONVERSATION)?.changes)
+                assertEquals(0, play.writes)
+                assertNull(play.pendingCheck(CONVERSATION))
+                val narrated = runner.host.chat.listMessages(CONVERSATION).last { it.role == ASSISTANT }
+                assertTrue(narrated.content.endsWith(VIGOR_LINE))
+
+                assertNull(runner.send(request(), onPartial = {}).error)
+                val second = server.takeRequest(PRESENT_WAIT_MS, TimeUnit.MILLISECONDS)
+                assertNotNull(second)
+                assertFalse(contents(second!!.body.readUtf8()).contains(TOKEN_OPEN))
+                assertEquals(VIGOR_LINE, play.latestCheck(CONVERSATION)?.changes)
+                assertEquals(0, play.writes)
             } finally {
                 scope.cancel()
             }
@@ -799,9 +810,15 @@ class TurnRunnerMemoryTest {
             return synchronized(lock) { checks.lastOrNull { it.pendingPrompt } }
         }
 
-        override suspend fun saveCell(write: CellWrite) = Unit
+        var writes: Int = 0
 
-        override suspend fun saveCheck(write: CheckWrite) = Unit
+        override suspend fun saveCell(write: CellWrite) {
+            writes += 1
+        }
+
+        override suspend fun saveCheck(write: CheckWrite) {
+            writes += 1
+        }
 
         override suspend fun acknowledgePrompt(
             conversationId: Long,

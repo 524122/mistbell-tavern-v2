@@ -66,6 +66,23 @@ class StatePromptTest {
     }
 
     @Test
+    fun pendingCheckWithoutTheSheetDoesNotInventDefaultStats() {
+        val check =
+            StoredCheck(
+                roll = 4,
+                difficulty = BuiltInPlay.DIFFICULTY,
+                modifier = 8,
+                success = false,
+                changes = "体力 80 改为 70。",
+            )
+        val assembly = build(PlayPrompt(check = check, include = true, includeState = false))
+        val kinds = assembly.trace.segments.map { it.kind }
+
+        assertFalse(kinds.contains(SegmentKind.STATE))
+        assertTrue(kinds.contains(SegmentKind.CHECK))
+    }
+
+    @Test
     fun settledCellsWithoutAPendingCheckDoNotRepeatTheVerdict() {
         val assembly =
             build(

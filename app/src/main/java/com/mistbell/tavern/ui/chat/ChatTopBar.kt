@@ -13,11 +13,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.style.TextOverflow
-import com.mistbell.tavern.capability.PlayCopy
 
 /**
  * 聊天顶栏。角色名只占一行，放不下就省略。
- * 玩法开关留在外面。记得和注入溯源从「更多」进，不再和名字抢宽度。
+ * 记得和注入溯源从「更多」进。玩家不用先找一个开关才能说话。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -25,7 +24,6 @@ internal fun ChatTopBar(
     state: ChatUiState,
     panels: OpenPanels,
     onBack: () -> Unit,
-    onTogglePlay: (Boolean) -> Unit,
     onPanels: (OpenPanels) -> Unit,
 ) {
     TopAppBar(
@@ -38,27 +36,9 @@ internal fun ChatTopBar(
         },
         navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
         actions = {
-            PlayToggle(state, onTogglePlay)
             ChatOverflow(state.memories.size, panels, onPanels)
         },
     )
-}
-
-/**
- * 文案是点击后的动作。回复生成或结算时不可点，避免点了没有任何反馈。
- */
-@Composable
-private fun PlayToggle(
-    state: ChatUiState,
-    onToggle: (Boolean) -> Unit,
-) {
-    val toggle = PlayCopy.toggle(state.sending, state.settling, state.playEnabled)
-    TextButton(
-        onClick = { onToggle(!state.playEnabled) },
-        enabled = toggle.enabled,
-    ) {
-        Text(toggle.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
 }
 
 /**

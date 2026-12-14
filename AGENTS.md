@@ -79,8 +79,20 @@
 - 默认分支 `main`，远程 `origin` 是 `524122/mistbell-tavern-v2`（私有）；不要直接推 `main`，走功能分支加 PR。
 - 每实现一个功能就新建分支：从它依赖的基线拉出，不把下一个功能继续提交到上一个功能分支。
 - 该功能提交完成后，只推送这一个分支，并按这个分支开 PR。不把多个功能并成一次上传。
+- **推送和开 PR 之前，先在模拟器上核实功能真的正常**：装那个分支的包，走一遍受影响的操作，
+  看真实界面与真实请求（假端点的请求体、库里的记录），不是只看单测绿。
+  核实不了就写清楚「这一项没法在设备上验」，别把没验过的说成验过。
 - 旧仓库用 Conventional Commits（如 `feat(memory): 改口对照并收紧旧说法注入`），沿用。
 
 ## 动记忆之前
 
 `docs/legacy/HANDOFF.md` 有"已经试过、不要再做的事"清单和评测命令，`docs/legacy/MEMORY_EVAL.md` 是评测方法论。改了抽取或对照提示词必须重录再回放，否则回放会因提示词摘要不一致直接失败。
+
+## 本机工具可用性（2026-12-12 实测）
+
+只记这台机器上实际验过的事实。工具、版本或 MCP 状态变了就改这里，别让旧结论一直留在文件里。
+
+- Codex：`codex-local` MCP 在 2026-12-12 的会话里没有暴露任何工具（`tool_search` 查不到），用之前先确认。CLI（v0.177.1，`codex.cmd`）在 Windows 上沙箱 exec 起不来（`orchestrator_helper_exit_nonzero`），要让 Codex 读代码就把源码内联进提示词、走 stdin，并且要带 `-c 'approval_policy="never"'`，否则非交互 exec 会被审批拒绝。
+- 自定义 agent 的系统提示不能用 `agent_update` 改（运行时报 `Custom Agent systemPrompt must be edited in canonical agent.md`）。要直接改 `C:\Users\20109\.minimax\agents\<name>\agent.md` 的正文，保留 frontmatter 和 `x-mavis` 块——整文件重写会丢掉显示名和头像。
+- `adb` 驱动界面：`uiautomator dump` 的 bounds 在 PowerShell 里算点击坐标必须先 `[int]` 转换，否则会变成字符串拼接；截图走 `adb shell screencap -p` + `adb pull`，不要用 `>` 重定向二进制。
+- 模拟器（Pixel_10 AVD）：后台任务有运行时限（这次 1800 秒后被关），长时间测试要留意。Gboard 处于浮动键盘状态时不占底部，会把「键盘遮挡输入栏」这类问题掩盖掉，`adb shell pm clear com.google.android.inputmethod.latin` 可复位——只对模拟器用，真机规则见「测试」。
