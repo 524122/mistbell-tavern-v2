@@ -45,12 +45,12 @@ object FactLifecycle {
         live: MutableList<MemoryFact>,
         fact: MemoryFact,
     ) {
-        if (duplicate(live, fact)) return
-        victims(live, fact).forEach { victim ->
+        val victims = victims(live, fact)
+        if (!duplicate(live, fact)) live += fact
+        victims.forEach { victim ->
             val index = live.indexOf(victim)
             if (index >= 0) live[index] = live[index].copy(status = FactStatus.SUPERSEDED)
         }
-        live += fact
     }
 
     private fun duplicate(
@@ -68,6 +68,7 @@ object FactLifecycle {
         live: List<MemoryFact>,
         fact: MemoryFact,
     ): List<MemoryFact> {
+        if (PreferenceFacts.cancels(fact)) return PreferenceFacts.rows(live, fact.subject)
         val keyed = fact.relation.isNotBlank() && fact.relation != OTHER
         val open =
             if (!keyed) {
@@ -77,10 +78,11 @@ object FactLifecycle {
                     item.status == FactStatus.ACTIVE && sameKey(item, fact) && item.objectText != fact.objectText
                 }
             }
+        val opposite = PreferenceFacts.opposite(live, fact)
         return when {
-            !keyed -> emptyList()
-            fact.relation in multiValue -> open.filter { named(fact, it, open.size) }
-            else -> open
+            !keyed -> opposite
+            fact.relation in multiValue -> open.filter { named(fact, it, open.size) } + opposite
+            else -> open + opposite
         }
     }
 

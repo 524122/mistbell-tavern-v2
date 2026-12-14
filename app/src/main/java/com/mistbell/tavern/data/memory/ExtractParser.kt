@@ -39,17 +39,24 @@ object ExtractParser {
         val subject = text(obj, "subject")
         val relation = text(obj, "relation").ifBlank { "other" }
         val objectText = text(obj, "object")
-        if (subject.isBlank() || objectText.isBlank()) return null
+        val rawText = text(obj, "raw")
+        // 问句不是已经成立的事实：模型有时把「林岚现在还喜欢春雨吗？」原样抽成一条事实。
+        val usable =
+            subject.isNotBlank() &&
+                objectText.isNotBlank() &&
+                !questionShaped(rawText) &&
+                !questionShaped(objectText)
+        if (!usable) return null
         val importance = obj["importance"]?.jsonPrimitive?.doubleOrNull ?: DEFAULT_IMPORTANCE
         return MemoryFact(
             id = 0,
             subject = subject,
             relation = relation,
             objectText = objectText,
-            type = text(obj, "type").ifBlank { relation },
+            type = normalizeType(text(obj, "type"), relation),
             status = FactStatus.ACTIVE,
             sourceMessageId = sourceMessageId,
-            rawText = text(obj, "raw"),
+            rawText = rawText,
             importance = importance,
         )
     }
@@ -73,4 +80,34 @@ object ExtractParser {
         obj: JsonObject,
         key: String,
     ): String = obj[key]?.jsonPrimitive?.content?.trim().orEmpty()
+
+    private fun questionShaped(value: String): Boolean {
+        val trimmed = value.trim()
+        return trimmed.endsWith("？") || trimmed.endsWith("?") || trimmed.contains("吗？") || trimmed.contains("吗?")
+    }
+
+    /**
+     * 模型给的 type 很碎（同一批录制里出现 22 种）。选择器按类型轮转，
+     * 类型越碎每类每轮只轮得到一条，24 条候选上限就被耗光。这里归并成 5 个稳定桶。
+     */
+    private fun normalizeType(
+        type: String,
+        relation: String,
+    ): String {
+        val kind = type.trim().lowercase()
+        val rel = relation.trim().lowercase()
+        return when {
+            kind.contains("preference") || rel in PREFERENCE_RELATIONS || rel.contains("prefer") -> "preference"
+            kind in BELONGING || rel in BELONGING -> "belonging"
+            kind in WORK || rel.contains("work") || rel.contains("job") -> "work"
+            kind in PLACE || rel in PLACE -> "place"
+            else -> "other"
+        }
+    }
+
+    private val PREFERENCE_RELATIONS = setOf("likes", "dislikes")
+    private val BELONGING =
+        setOf("possession", "pet", "personal_item", "owns", "has", "carries", "keeps", "holds", "has_item")
+    private val WORK = setOf("occupation", "employment")
+    private val PLACE = setOf("location", "located_at", "lives_at")
 }

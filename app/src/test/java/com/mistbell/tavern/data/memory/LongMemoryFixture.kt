@@ -261,9 +261,24 @@ object LongMemoryFixture {
         objectText: String,
         raw: String,
     ): PlannedLongFact {
-        val fact = LongFact(subject = subject, relation = relation, objectText = objectText, raw = raw)
+        val fact =
+            LongFact(
+                subject = subject,
+                relation = relation,
+                objectText = objectText,
+                raw = raw,
+                type = bucketOf(relation),
+            )
         return PlannedLongFact(turn, fact)
     }
+
+    private fun bucketOf(relation: String): String =
+        when (relation) {
+            "likes", "dislikes", "prefers" -> "preference"
+            "owns", "keeps", "has_item" -> "belonging"
+            "works_at" -> "work"
+            else -> "other"
+        }
 
     private fun buildBranch(): LongBranchScenario {
         val a =
@@ -283,7 +298,7 @@ object LongMemoryFixture {
         return LongBranchScenario(
             parentId = 120,
             messages = a + regenerated,
-            keyFact = LongFact("旅人", "has_item", "铜钥匙", "旅人在路边捡到一把铜钥匙"),
+            keyFact = LongFact("旅人", "has_item", "铜钥匙", "旅人在路边捡到一把铜钥匙", type = "belonging"),
             keySourceId = 269,
             query = "我身上有铜钥匙吗？",
             keyTerm = "铜钥匙",

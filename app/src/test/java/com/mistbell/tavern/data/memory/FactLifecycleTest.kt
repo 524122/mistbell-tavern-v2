@@ -49,6 +49,36 @@ class FactLifecycleTest {
     }
 
     @Test
+    fun duplicateRestatementStillRetiresTheOtherSingleValue() {
+        val dock = fact(1, "旅人", "works_at", "码头", "我在码头做事")
+        val shop = fact(2, "旅人", "works_at", "书店", "我在书店帮工")
+        val update = FactLifecycle.integrate(listOf(dock, shop), listOf(fact(0, "旅人", "works_at", "书店", "我还是在书店帮工")))
+
+        assertEquals(listOf(1L), update.supersedeIds)
+        assertTrue(update.inserts.isEmpty())
+    }
+
+    @Test
+    fun dislikeOfTheSameObjectRetiresTheOldLike() {
+        val old = fact(1, "林岚", "likes", "春雨", "林岚喜欢春雨")
+        val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "林岚", "dislikes", "春雨", "林岚不再喜欢春雨了")))
+
+        assertEquals(listOf(1L), update.supersedeIds)
+    }
+
+    @Test
+    fun cancelledPreferenceRetiresOldPreferenceRows() {
+        val rain = fact(1, "林岚", "likes", "春雨", "林岚喜欢春雨")
+        val fall = fact(2, "林岚", "likes", "秋天", "林岚改喜欢秋天")
+        val cancel =
+            fact(0, "林岚", "has_preference", "不喜欢任何季节（取消了偏好）", "林岚取消了偏好")
+        val update = FactLifecycle.integrate(listOf(rain, fall), listOf(cancel))
+
+        assertEquals(setOf(1L, 2L), update.supersedeIds.toSet())
+        assertEquals(1, update.inserts.size)
+    }
+
+    @Test
     fun otherRelationDoesNotTouchOldRows() {
         val old = fact(1, "路人", "other", "路灯")
         val update = FactLifecycle.integrate(listOf(old), listOf(fact(0, "路人", "other", "月亮")))
