@@ -44,7 +44,7 @@ data class LongMemorySummary(
 
 object LongMemoryReport {
     fun write(result: LongMemoryResult): LongMemorySummary {
-        return writeReport(result, "long-memory-report.md", "长对话记忆基线（ORACLE 离线）", "")
+        return writeReport(result, "long-memory-report.md", "长对话记忆基线（ORACLE 离线）", "", recorded = false)
     }
 
     fun writeRecorded(
@@ -56,6 +56,7 @@ object LongMemoryReport {
             "long-memory-recorded-report.md",
             "长对话记忆基线（RECORDED 真实抽取录制）",
             "- 模型：$model（真实录制，回放不打网络）",
+            recorded = true,
         )
     }
 
@@ -64,11 +65,12 @@ object LongMemoryReport {
         fileName: String,
         title: String,
         extra: String,
+        recorded: Boolean,
     ): LongMemorySummary {
         val summary = summarize(result)
         val file = reportFile(fileName)
         file.parentFile?.mkdirs()
-        file.writeText(markdown(result, summary, title, extra))
+        file.writeText(markdown(result, summary, title, extra, recorded))
         return summary
     }
 
@@ -136,7 +138,7 @@ object LongMemoryReport {
         if (result.lockMisfires > 0) out += "锁定目标被作废或找不到：${result.lockMisfires} 次"
         if (!result.lockedConflictKept) out += "锁定中的旧事实在冲突抽取时被改写"
         if (result.oldWorksActiveAtEnd) {
-            out += "库内旧条「旅人在码头做事」在解锁并重新抽取后仍是 active：" +
+            out += "库内旧条 works_at「码头」在解锁并重新抽取后仍是 active：" +
                 "FactLifecycle.integrate 对同键同值的重述提前返回，没有作废旧单值；探针会被关键词命中再注入"
         }
         if (result.oldLinActiveAtEnd > 0) out += "林岚改口链里仍有 ${result.oldLinActiveAtEnd} 条旧事实未作废"
@@ -145,14 +147,13 @@ object LongMemoryReport {
         return out
     }
 
-    private fun markdown(
-        result: LongMemoryResult,
+    private fun opening(
         s: LongMemorySummary,
         title: String,
         extra: String,
-    ): String {
-        val budgetPct = if (s.memoryBudget == 0) 0.0 else s.avgMemoryTokens / s.memoryBudget * 100.0
-        return buildString {
+        recorded: Boolean,
+    ): String =
+        buildString {
             appendLine("# $title")
             appendLine()
             if (extra.isNotEmpty()) appendLine(extra)
@@ -161,17 +162,35 @@ object LongMemoryReport {
                 "- 条件：上下文 ${LongMemoryFixture.CONTEXT_TOKENS} token，记忆预算 ${s.memoryBudget} token，" +
                     "每 ${LongMemoryFixture.INTERVAL} 条用户消息抽取一批",
             )
-            appendLine("- 生成：LongMemoryReplayTest 写入 build 目录，本文件不提交到仓库")
+            val producer = if (recorded) "LongMemoryRecordedReplayTest" else "LongMemoryReplayTest"
+            appendLine("- 生成：$producer 写入 build 目录，本文件不提交到仓库")
             appendLine()
             appendLine("## 指标")
             appendLine()
             appendLine("| 项 | 结果 |")
             appendLine("|---|---|")
+        }
+
+    private fun markdown(
+        result: LongMemoryResult,
+        s: LongMemorySummary,
+        title: String,
+        extra: String,
+        recorded: Boolean,
+    ): String {
+        val budgetPct = if (s.memoryBudget == 0) 0.0 else s.avgMemoryTokens / s.memoryBudget * 100.0
+        return buildString {
+            append(opening(s, title, extra, recorded))
             appendLine("| 轮数 / 消息数 | ${s.turns} / ${s.messageCount} |")
-            appendLine(
-                "| 抽取成功 · ORACLE 合成 | ${s.turns / LongMemoryFixture.INTERVAL} 批完成；" +
-                    "${s.plannedFacts} 条计划事实全部可解析，重复跳过 ${s.plannedFacts - s.insertedMain} 条 |",
-            )
+            val batches = s.turns / LongMemoryFixture.INTERVAL
+            if (recorded) {
+                appendLine("| 抽取录制 | $batches 批 EXTRACT/LINK digest 通过；回放后入库 ${s.insertedMain} 条 |")
+            } else {
+                appendLine(
+                    "| 抽取成功 · ORACLE 合成 | $batches 批完成；" +
+                        "${s.plannedFacts} 条计划事实全部可解析，重复跳过 ${s.plannedFacts - s.insertedMain} 条 |",
+                )
+            }
             appendLine("| 探针 / 有效探针 | ${s.probes} / ${s.effectiveProbes} |")
             appendLine("| 有效事实召回 | ${s.targetHits}/${s.targetChecks} (${pct(s.targetHits, s.targetChecks)}) |")
             appendLine(
@@ -196,16 +215,26 @@ object LongMemoryReport {
                     "${LongMemoryFixture.CONTEXT_TOKENS} token |",
             )
             appendLine("| 历史窗口 | 保留 ${s.minWindow}–${s.maxWindow} 条，截断 ${s.minTruncated}–${s.maxTruncated} 条 |")
-            appendLine("| 合成事实 | 计划 ${s.plannedFacts} 条，主会话去重后入库 ${s.insertedMain} 条，结束时 ${s.storeAtEnd} 条（含早期被作废行） |")
+            if (recorded) {
+                appendLine("| 入库事实 | 主会话回放去重后入库 ${s.insertedMain} 条，结束时 ${s.storeAtEnd} 条（含被作废行） |")
+            } else {
+                appendLine(
+                    "| 合成事实 | 计划 ${s.plannedFacts} 条，主会话去重后入库 ${s.insertedMain} 条，" +
+                        "结束时 ${s.storeAtEnd} 条（含早期被作废行） |",
+                )
+            }
             appendLine(
                 "| 处理耗时（本次运行） | 总 ${one(s.elapsedMs)} ms；" +
                     "探针装配中位 ${one(median(result.probeRuns.map { it.elapsedMs }))} ms |",
             )
-            append(tail(s))
+            append(tail(s, recorded))
         }
     }
 
-    private fun tail(s: LongMemorySummary): String =
+    private fun tail(
+        s: LongMemorySummary,
+        recorded: Boolean,
+    ): String =
         buildString {
             appendLine()
             appendLine("## 失败样例")
@@ -214,7 +243,12 @@ object LongMemoryReport {
             appendLine()
             appendLine("## 这次没有验证")
             appendLine()
-            appendLine("- 真实模型抽取（RECORDED）与最终回答正确率：需要 MISTBELL_EVAL_API_KEY，未在质量门内运行。")
+            if (recorded) {
+                appendLine("- 最终回答正确率：录制包含 44 批 EXTRACT/LINK，没有让主模型回答探针。")
+                appendLine("- 分支 A 的铜钥匙事实由夹具直接给出，不来自真实抽取；分支隔离只验证了这两条路径的过滤。")
+            } else {
+                appendLine("- 真实模型抽取（RECORDED）与最终回答正确率：需要 MISTBELL_EVAL_API_KEY，未在质量门内运行。")
+            }
             appendLine("- 仅一段会话，样本量小；结论只覆盖这套夹具与当前生产管线。")
         }
 

@@ -50,6 +50,6 @@ class LongMemoryReplayTest {
         assertEquals(44, summary.plannedFacts)
         assertEquals(37, summary.insertedMain)
         assertEquals(37, summary.storeAtEnd)
-        assertEquals(2, summary.failures.size)
+        assertEquals(3, summary.failures.size)
     }
 }

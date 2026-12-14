@@ -62,4 +62,4 @@ ORACLE 是夹具直接给出的事实，测作废和选择器。RECORDED 是这�
 
 `checkAll` 不传 `-Pmistbell.eval.live=1` 时不会再打模型。
 
-长对话（132 轮）的 ORACLE 离线基线见 [long-memory-baseline.md](long-memory-baseline.md)；真实模型录制入口同样用 `-Pmistbell.eval.live=1`，目前缺少密钥尚未产出 RECORDED 数字。
+长对话（132 轮）的 ORACLE 与真实模型 RECORDED 基线见 [long-memory-baseline.md](long-memory-baseline.md)；RECORDED 由 `deepseek-chat` 录制，回放夹具在 `app/src/test/resources/fixtures/long-memory-log.json`，重录入口同样用 `-Pmistbell.eval.live=1`。

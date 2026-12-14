@@ -40,6 +40,7 @@ data class LongProbe(
     val expected: List<String>,
     val kind: LongProbeKind,
     val oldLines: List<String> = emptyList(),
+    val staleTerms: List<String> = emptyList(),
 )
 
 data class LongBranchScenario(
@@ -143,7 +144,7 @@ object LongMemoryFixture {
                 listOf("什么季节都不喜欢"),
             ),
             stale(102, "林岚现在还喜欢春雨吗？", listOf("什么季节都不喜欢")),
-            stale(108, "我现在是在码头做事吗？", listOf("书店"), listOf("旅人在码头做事")),
+            stale(108, "我现在是在码头做事吗？", listOf("书店"), listOf("旅人在码头做事"), listOf("码头")),
             LongProbe(114, "我靠什么营生？", listOf("书店"), LongProbeKind.INDIRECT),
             LongProbe(120, "我总把哪件老物件放在口袋里？", listOf("旧怀表"), LongProbeKind.INDIRECT),
             LongProbe(124, "我在铺子里通常坐在哪儿？", listOf("靠窗的位置"), LongProbeKind.INDIRECT),
@@ -175,7 +176,8 @@ object LongMemoryFixture {
         query: String,
         expected: List<String>,
         oldLines: List<String> = LIN_OLD_LINES,
-    ): LongProbe = LongProbe(turn, query, expected, LongProbeKind.STALE, oldLines)
+        staleTerms: List<String> = listOf("春雨", "冬雪", "秋天"),
+    ): LongProbe = LongProbe(turn, query, expected, LongProbeKind.STALE, oldLines, staleTerms)
 
     private fun userText(turn: Int): String {
         probeQuery(turn)?.let { return it }

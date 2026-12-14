@@ -156,7 +156,7 @@ internal class LongMemoryDriver {
             branchAControl = branch.control,
             lockMisfires = lockMisfires,
             lockedConflictKept = lockedConflictKept,
-            oldWorksActiveAtEnd = oldActive(mainStore, "旅人在码头做事"),
+            oldWorksActiveAtEnd = oldWorksActive(mainStore),
             oldLinActiveAtEnd = oldLinActive(mainStore),
             plannedFacts = plannedFacts,
             insertedMain = mainInserted,
@@ -195,16 +195,26 @@ internal class LongMemoryDriver {
         if (index >= 0) store[index] = store[index].copy(status = FactStatus.ACTIVE)
     }
 
+    /**
+     * 锁定/解锁目标优先按主体精确匹配；模型归一化主体（如把「旅人」写成「用户」）时，
+     * 退回到关系与取值匹配，模拟玩家在列表里点到同一条事实。
+     */
     private fun findIndex(
         op: LongStoreOp,
         status: FactStatus,
-    ): Int =
-        store.indexOfFirst {
-            it.status == status &&
-                it.subject == op.subject &&
-                it.relation == op.relation &&
-                it.objectText == op.objectText
+    ): Int {
+        val exact =
+            store.indexOfFirst {
+                it.status == status &&
+                    it.subject == op.subject &&
+                    it.relation == op.relation &&
+                    it.objectText == op.objectText
+            }
+        if (exact >= 0) return exact
+        return store.indexOfFirst {
+            it.status == status && it.relation == op.relation && it.objectText == op.objectText
         }
+    }
 
     private fun restart() {
         val reloaded = store.map { it.copy() }
@@ -236,7 +246,7 @@ internal class LongMemoryDriver {
             invalidReason = invalid,
             targetHits = probe.expected.map { term -> lines.any { it.contains(term) } },
             storedTargets = probe.expected.map { term -> visible.any { it.matches(term) } },
-            staleInjected = probe.oldLines.filter { old -> lines.any { it == old } },
+            staleInjected = staleLines(probe, lines),
             memoryLines = lines,
             memoryTokens = memoryTokens,
             memoryBudget = MemorySelector.budgetOf(fixture.CONTEXT_TOKENS),
@@ -249,6 +259,25 @@ internal class LongMemoryDriver {
     }
 
     private fun MemoryFact.matches(term: String): Boolean = rawText.contains(term) || objectText.contains(term)
+
+    private fun staleLines(
+        probe: LongProbe,
+        lines: List<String>,
+    ): List<String> =
+        lines
+            .filter { line ->
+                probe.oldLines.any { line == it } ||
+                    probe.staleTerms.any { term -> staleLine(line, term) }
+            }.distinct()
+
+    /** 旧取值还以肯定语气出现在记忆行里才算回潮；不再/取消/已改为这类改口句不算。 */
+    private fun staleLine(
+        line: String,
+        term: String,
+    ): Boolean =
+        line.contains(term) &&
+            NEGATIVE.none { line.contains(it) } &&
+            POSITIVE.any { line.contains(it) }
 
     private fun useful(line: String): Boolean = line.isNotEmpty() && !line.startsWith("## ")
 
@@ -367,13 +396,16 @@ internal class LongMemoryDriver {
         return memory.contains(fixture.branch.keyTerm)
     }
 
-    private fun oldActive(
-        facts: List<MemoryFact>,
-        raw: String,
-    ): Boolean = facts.any { it.rawText == raw && it.status == FactStatus.ACTIVE }
+    private fun oldWorksActive(facts: List<MemoryFact>): Boolean =
+        facts.any { it.objectText == "码头" && it.relation == "works_at" && it.status == FactStatus.ACTIVE }
 
     private fun oldLinActive(facts: List<MemoryFact>): Int =
-        facts.count { fact -> fact.rawText in LIN_RAWS && fact.status != FactStatus.SUPERSEDED }
+        facts.count { fact ->
+            fact.status != FactStatus.SUPERSEDED &&
+                fact.subject.contains("林岚") &&
+                fact.relation == "likes" &&
+                fact.objectText in LIN_OLD_SEASONS
+        }
 
     private data class BranchOutcome(
         val checks: List<BranchCheckpoint>,
@@ -381,11 +413,8 @@ internal class LongMemoryDriver {
     )
 
     private companion object {
-        val LIN_RAWS =
-            listOf(
-                "林岚喜欢春雨",
-                "林岚不再喜欢春雨，已改为冬雪",
-                "林岚不再喜欢冬雪，已改为秋天",
-            )
+        val LIN_OLD_SEASONS = setOf("春雨", "冬雪", "秋天")
+        val NEGATIVE = listOf("不再", "不喜欢", "取消", "没有", "已改为", "不在", "不去", "不干")
+        val POSITIVE = listOf("喜欢", "偏爱", "最爱", "做事", "干活", "上班")
     }
 }
