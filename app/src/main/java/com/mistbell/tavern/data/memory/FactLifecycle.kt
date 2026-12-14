@@ -55,7 +55,8 @@ object FactLifecycle {
         val duplicate = duplicate(live, fact, activeMessageIds)
         val victims =
             if (duplicate && fact.relation in multiValue) {
-                emptyList()
+                // 多值重述不再清点名旧值，但解锁后重新出现的相反偏好仍要冲突掉。
+                PreferenceFacts.opposite(live, fact, activeMessageIds)
             } else {
                 victims(live, fact, activeMessageIds).filterNot { duplicate && sameRow(it, fact) }
             }

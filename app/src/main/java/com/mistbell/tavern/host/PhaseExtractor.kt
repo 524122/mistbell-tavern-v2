@@ -30,6 +30,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
+/** 过期批次保护：批次里的消息必须都还在这条会话当前的活跃路径上。 */
+private fun onActivePath(
+    job: ExtractJob,
+    activeIds: Set<Long>,
+): Boolean = job.batch.isNotEmpty() && job.batch.all { it.id in activeIds }
+
 /** 一次抽取要看的那一批消息。对照失败不能把已经作废的结果再改回去。 */
 data class ExtractJob(
     val conversationId: Long,
@@ -66,14 +72,23 @@ class PhaseExtractor(
 
     private suspend fun run(job: ExtractJob) {
         val client = clientOrNull() ?: return
-        // 这是抽取开始时的快照。等模型的这段时间里玩家可能把某条锁上。
-        // 作废只改库里仍是 active 的行，不会按这份旧快照把锁拆掉。
-        val existing = host.memories.listAll(job.conversationId)
-        val extracted = askExtract(client, job)
-        val activeIds = host.chat.listActivePath(job.conversationId).map { it.id }.toSet()
-        val update = FactLifecycle.integrate(existing, extracted, activeIds)
-        host.memories.applyLifecycle(job.conversationId, update)
-        askLink(client, job, existing, update)
+        // 过期批次：入队后切分支、回退或重新生成，批次里已有消息不在活跃路径上。
+        if (onActivePath(job, activeIdsOf(job))) {
+            // 这是抽取开始时的快照。等模型的这段时间里玩家可能把某条锁上。
+            // 作废只改库里仍是 active 的行，不会按这份旧快照把锁拆掉。
+            val existing = host.memories.listAll(job.conversationId)
+            val extracted = askExtract(client, job)
+            val activeIds = activeIdsOf(job)
+            if (onActivePath(job, activeIds)) {
+                val update = FactLifecycle.integrate(existing, extracted, activeIds)
+                host.memories.applyLifecycle(job.conversationId, update)
+                askLink(client, job, existing, update)
+            }
+        }
+    }
+
+    private suspend fun activeIdsOf(job: ExtractJob): Set<Long> {
+        return host.chat.listActivePath(job.conversationId).map { it.id }.toSet()
     }
 
     private suspend fun clientOrNull(): LlmClient? {
@@ -114,7 +129,7 @@ class PhaseExtractor(
         existing: List<MemoryFact>,
         update: FactUpdate,
     ) {
-        val activeIds = host.chat.listActivePath(job.conversationId).map { it.id }.toSet()
+        val activeIds = activeIdsOf(job)
         val facts =
             indexed(existing, update).filter { fact ->
                 BranchFacts.keeps(fact.sourceMessageId, activeIds)
@@ -133,6 +148,7 @@ class PhaseExtractor(
                     LlmMessage(PromptRoles.USER, listing),
                 ),
             )
+        if (!onActivePath(job, activeIdsOf(job))) return
         save(job, ledgerOf(Phase.LINK, ExtractPrompts.LINK, listing, output))
         host.memories.supersede(FactLinks.supersedeIds(facts, output))
     }

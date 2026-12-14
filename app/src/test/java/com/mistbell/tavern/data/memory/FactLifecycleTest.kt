@@ -92,6 +92,33 @@ class FactLifecycleTest {
     }
 
     @Test
+    fun cancelledSeasonPreferenceDoesNotRetireLookalikeFoods() {
+        val rain = fact(1, "林岚", "likes", "春雨", "林岚喜欢春雨")
+        val roll = fact(2, "林岚", "likes", "春卷", "林岚喜欢吃春卷")
+        val okra = fact(3, "林岚", "likes", "秋葵", "林岚喜欢吃秋葵")
+        val tea = fact(4, "林岚", "likes", "冬瓜茶", "林岚喜欢喝冬瓜茶")
+        val cancel = fact(0, "林岚", "has_preference", "不喜欢任何季节（取消了偏好）", "林岚什么季节都不喜欢")
+
+        val update = FactLifecycle.integrate(listOf(rain, roll, okra, tea), listOf(cancel))
+
+        assertEquals(listOf(1L), update.supersedeIds)
+    }
+
+    @Test
+    fun oppositeAfterUnlockIsRetiredByRestatement() {
+        val locked = fact(1, "林岚", "likes", "茶", "林岚喜欢茶").copy(status = FactStatus.LOCKED)
+        val dislike = fact(2, "林岚", "dislikes", "茶", "林岚不再喜欢茶")
+        val repeat = fact(0, "林岚", "dislikes", "茶", "林岚不再喜欢茶")
+        val whileLocked = FactLifecycle.integrate(listOf(locked, dislike), listOf(repeat))
+        val unlocked = locked.copy(status = FactStatus.ACTIVE)
+        val afterUnlock = FactLifecycle.integrate(listOf(unlocked, dislike), listOf(repeat))
+
+        assertTrue(whileLocked.supersedeIds.isEmpty())
+        assertEquals(listOf(1L), afterUnlock.supersedeIds)
+        assertTrue(afterUnlock.inserts.isEmpty())
+    }
+
+    @Test
     fun cancelledPreferenceLeavesOffPathRowsAlone() {
         val onPath = fact(1, "林岚", "likes", "春雨", "林岚喜欢春雨").copy(sourceMessageId = 10L)
         val offPath = fact(2, "林岚", "likes", "冬雪", "林岚喜欢冬雪").copy(sourceMessageId = 20L)
