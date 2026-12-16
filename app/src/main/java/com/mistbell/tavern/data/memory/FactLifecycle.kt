@@ -90,7 +90,7 @@ object FactLifecycle {
         fact: MemoryFact,
         activeMessageIds: Set<Long>?,
     ): List<MemoryFact> {
-        if (PreferenceFacts.cancels(fact)) return PreferenceFacts.rows(live, fact, activeMessageIds)
+        PreferenceFacts.cancellationVictims(live, fact, activeMessageIds)?.let { return it }
         val keyed = fact.relation.isNotBlank() && fact.relation != OTHER
         val open =
             if (!keyed) {

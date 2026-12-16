@@ -36,6 +36,21 @@ private fun onActivePath(
     activeIds: Set<Long>,
 ): Boolean = job.batch.isNotEmpty() && job.batch.all { it.id in activeIds }
 
+/** 保留本批新条的临时 ID，供 LINK 区分新旧事实。 */
+private fun indexed(
+    existing: List<MemoryFact>,
+    update: FactUpdate,
+): List<MemoryFact> {
+    val superseded = update.supersedeIds.toSet()
+    val kept =
+        existing.map { fact ->
+            if (fact.id in superseded) fact.copy(status = FactStatus.SUPERSEDED) else fact
+        }
+    return (kept + update.inserts).filter { fact ->
+        fact.status == FactStatus.ACTIVE || fact.status == FactStatus.LOCKED
+    }
+}
+
 /** 一次抽取要看的那一批消息。对照失败不能把已经作废的结果再改回去。 */
 data class ExtractJob(
     val conversationId: Long,
@@ -74,18 +89,25 @@ class PhaseExtractor(
         val client = clientOrNull() ?: return
         // 过期批次：入队后切分支、回退或重新生成，批次里已有消息不在活跃路径上。
         if (onActivePath(job, activeIdsOf(job))) {
-            // 这是抽取开始时的快照。等模型的这段时间里玩家可能把某条锁上。
-            // 作废只改库里仍是 active 的行，不会按这份旧快照把锁拆掉。
-            val existing = host.memories.listAll(job.conversationId)
-            val extracted = askExtract(client, job)
-            val activeIds = activeIdsOf(job)
-            if (onActivePath(job, activeIds)) {
-                val update = FactLifecycle.integrate(existing, extracted, activeIds)
-                host.memories.applyLifecycle(job.conversationId, update)
-                askLink(client, job, existing, update)
-            }
+            val facts = commitExtract(job, askExtract(client, job)) ?: return
+            if (facts.isNotEmpty() && onActivePath(job, activeIdsOf(job))) askLink(client, job, facts)
         }
     }
+
+    private suspend fun commitExtract(
+        job: ExtractJob,
+        reply: ExtractReply,
+    ): List<MemoryFact>? =
+        host.transactions {
+            // 路径、锁定状态和写入走同一个事务，模型请求留在事务外。
+            val activeIds = activeIdsOf(job)
+            if (!onActivePath(job, activeIds)) return@transactions null
+            val existing = host.memories.listAll(job.conversationId)
+            val update = FactLifecycle.integrate(existing, reply.facts, activeIds)
+            save(job, reply.ledger)
+            host.memories.applyLifecycle(job.conversationId, update)
+            indexed(existing, update).filter { BranchFacts.keeps(it.sourceMessageId, activeIds) }
+        }
 
     private suspend fun activeIdsOf(job: ExtractJob): Set<Long> {
         return host.chat.listActivePath(job.conversationId).map { it.id }.toSet()
@@ -104,7 +126,7 @@ class PhaseExtractor(
     private suspend fun askExtract(
         client: LlmClient,
         job: ExtractJob,
-    ): List<MemoryFact> {
+    ): ExtractReply {
         val dialogue =
             job.batch.joinToString("\n") { message ->
                 StoryOptions.dialogueLine(message.role, message.content)
@@ -117,24 +139,19 @@ class PhaseExtractor(
                     LlmMessage(PromptRoles.USER, dialogue),
                 ),
             )
-        save(job, ledgerOf(Phase.EXTRACT, ExtractPrompts.EXTRACT, dialogue, output))
         // 批次已是活跃路径。来源用其中最后一条用户消息，不能再去整表里找。
         val sourceId = job.batch.lastOrNull { it.role == MessageRole.USER.storageValue }?.id
-        return ExtractParser.facts(output, sourceId)
+        return ExtractReply(
+            ExtractParser.facts(output, sourceId),
+            ledgerOf(Phase.EXTRACT, ExtractPrompts.EXTRACT, dialogue, output),
+        )
     }
 
     private suspend fun askLink(
         client: LlmClient,
         job: ExtractJob,
-        existing: List<MemoryFact>,
-        update: FactUpdate,
+        facts: List<MemoryFact>,
     ) {
-        val activeIds = activeIdsOf(job)
-        val facts =
-            indexed(existing, update).filter { fact ->
-                BranchFacts.keeps(fact.sourceMessageId, activeIds)
-            }
-        if (facts.isEmpty()) return
         val lines =
             facts.mapIndexed { index, fact ->
                 index.toString() + ". " + fact.subject + " " + fact.relation + " " + fact.objectText
@@ -148,9 +165,11 @@ class PhaseExtractor(
                     LlmMessage(PromptRoles.USER, listing),
                 ),
             )
-        if (!onActivePath(job, activeIdsOf(job))) return
-        save(job, ledgerOf(Phase.LINK, ExtractPrompts.LINK, listing, output))
-        host.memories.supersede(FactLinks.supersedeIds(facts, output))
+        host.transactions {
+            if (!onActivePath(job, activeIdsOf(job))) return@transactions
+            save(job, ledgerOf(Phase.LINK, ExtractPrompts.LINK, listing, output))
+            host.memories.supersede(FactLinks.supersedeIds(facts, output))
+        }
     }
 
     private suspend fun save(
@@ -158,20 +177,6 @@ class PhaseExtractor(
         ledger: Ledger,
     ) {
         host.ledgers.save(job.conversationId, job.turnId, ledger, null, clock())
-    }
-
-    private fun indexed(
-        existing: List<MemoryFact>,
-        update: FactUpdate,
-    ): List<MemoryFact> {
-        val superseded = update.supersedeIds.toSet()
-        val kept =
-            existing.map { fact ->
-                if (fact.id in superseded) fact.copy(status = FactStatus.SUPERSEDED) else fact
-            }
-        return (kept + update.inserts).filter { fact ->
-            fact.status == FactStatus.ACTIVE || fact.status == FactStatus.LOCKED
-        }
     }
 
     private fun ledgerOf(
@@ -203,4 +208,9 @@ class PhaseExtractor(
                     source = "会话记忆",
                 ),
         )
+
+    private data class ExtractReply(
+        val facts: List<MemoryFact>,
+        val ledger: Ledger,
+    )
 }

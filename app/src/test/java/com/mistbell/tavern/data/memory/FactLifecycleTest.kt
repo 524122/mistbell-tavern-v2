@@ -92,16 +92,63 @@ class FactLifecycleTest {
     }
 
     @Test
+    fun cancellationRetiresNullSourceSeedUnderActivePath() {
+        val rain = fact(9, "林岚", "likes", "春雨", "林岚喜欢春雨")
+        val hot = fact(10, "林岚", "likes", "热茶", "冬天我喜欢喝热茶")
+        val peanut = fact(11, "林岚", "dislikes", "花生", "林岚不喜欢吃花生")
+        val lockedTea = fact(12, "林岚", "likes", "茶", "林岚喜欢茶").copy(status = FactStatus.LOCKED)
+        val cancel =
+            fact(0, "林岚", "has_preference", "不喜欢任何季节（取消了偏好）", "林岚什么季节都不喜欢")
+        val incoming =
+            listOf(
+                fact(0, "林岚", "likes", "桂花茶", "林岚喜欢桂花茶"),
+                fact(0, "用户", "works_at", "书店", "我在书店帮工"),
+                cancel,
+                fact(0, "林岚", "dislikes", "茶", "林岚不再喜欢茶"),
+            )
+
+        val update =
+            FactLifecycle.integrate(listOf(rain, hot, peanut, lockedTea), incoming, setOf(16L, 17L, 18L, 19L))
+
+        assertEquals(listOf(9L), update.supersedeIds)
+    }
+
+    @Test
     fun cancelledSeasonPreferenceDoesNotRetireLookalikeFoods() {
         val rain = fact(1, "林岚", "likes", "春雨", "林岚喜欢春雨")
         val roll = fact(2, "林岚", "likes", "春卷", "林岚喜欢吃春卷")
         val okra = fact(3, "林岚", "likes", "秋葵", "林岚喜欢吃秋葵")
         val tea = fact(4, "林岚", "likes", "冬瓜茶", "林岚喜欢喝冬瓜茶")
+        val hotTea = fact(5, "林岚", "likes", "热茶", "冬天我喜欢喝热茶")
         val cancel = fact(0, "林岚", "has_preference", "不喜欢任何季节（取消了偏好）", "林岚什么季节都不喜欢")
 
-        val update = FactLifecycle.integrate(listOf(rain, roll, okra, tea), listOf(cancel))
+        val update = FactLifecycle.integrate(listOf(rain, roll, okra, tea, hotTea), listOf(cancel))
 
         assertEquals(listOf(1L), update.supersedeIds)
+    }
+
+    @Test
+    fun dislikingNamedDrinksKeepsOtherDrinks() {
+        val tea = fact(1, "林岚", "likes", "茶", "林岚喜欢喝茶")
+        val juice = fact(2, "林岚", "likes", "果汁", "林岚喜欢喝果汁")
+        val dislike = fact(0, "林岚", "dislikes", "茶", "茶和咖啡都不喜欢")
+
+        val update = FactLifecycle.integrate(listOf(tea, juice), listOf(dislike))
+
+        assertEquals(listOf(1L), update.supersedeIds)
+        assertEquals("茶", update.inserts.single().objectText)
+    }
+
+    @Test
+    fun explicitlyCancellingDrinkPreferencesRetiresDrinksOnly() {
+        val tea = fact(1, "林岚", "likes", "热茶", "冬天我喜欢喝热茶")
+        val juice = fact(2, "林岚", "likes", "果汁", "林岚喜欢喝果汁")
+        val rain = fact(3, "林岚", "likes", "春雨", "林岚喜欢春雨")
+        val cancel = fact(0, "林岚", "has_preference", "取消了偏好", "林岚什么饮品都不喜欢了")
+
+        val update = FactLifecycle.integrate(listOf(tea, juice, rain), listOf(cancel))
+
+        assertEquals(listOf(1L, 2L), update.supersedeIds)
     }
 
     @Test

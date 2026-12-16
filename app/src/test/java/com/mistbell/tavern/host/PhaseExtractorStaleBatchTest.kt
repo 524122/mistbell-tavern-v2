@@ -1,5 +1,6 @@
 package com.mistbell.tavern.host
 
+import com.mistbell.tavern.core.Phase
 import com.mistbell.tavern.data.local.dao.BindingDao
 import com.mistbell.tavern.data.local.dao.ConversationDao
 import com.mistbell.tavern.data.local.dao.LedgerDao
@@ -23,6 +24,7 @@ import com.mistbell.tavern.data.repository.LedgerRepository
 import com.mistbell.tavern.data.repository.MemoryRepository
 import com.mistbell.tavern.data.repository.ProviderRepository
 import com.mistbell.tavern.data.repository.SettingsRepository
+import com.mistbell.tavern.data.repository.TransactionRunner
 import com.mistbell.tavern.data.repository.WorldBookRepository
 import com.mistbell.tavern.data.secure.SecretStore
 import kotlinx.coroutines.CompletableDeferred
@@ -47,6 +49,56 @@ import java.util.concurrent.TimeUnit
  * 用最小假宿主直接驱动 PhaseExtractor，不经过 TurnRunner。
  */
 class PhaseExtractorStaleBatchTest {
+    @Test
+    fun branchChangeAtExtractTransactionEntrySkipsBothWrites() {
+        assertStaleAtTransactionEntry(Phase.EXTRACT, expectedRequests = 1, expectedLedgers = emptyList())
+    }
+
+    @Test
+    fun branchChangeAtLinkTransactionEntryKeepsExtractAndSkipsLinkWrites() {
+        assertStaleAtTransactionEntry(Phase.LINK, expectedRequests = 2, expectedLedgers = listOf(Phase.EXTRACT))
+    }
+
+    private fun assertStaleAtTransactionEntry(
+        phase: Phase,
+        expectedRequests: Int,
+        expectedLedgers: List<Phase>,
+    ) = runBlocking {
+        val dao = ConversationDaoStub(leaf = 4L)
+        val ledgers = LedgerDaoStub()
+        val memories = mutableListOf(existingPreference())
+        val transactions =
+            object : TransactionRunner {
+                private var next = Phase.EXTRACT
+
+                override suspend fun <T> invoke(block: suspend () -> T): T {
+                    if (next == phase) dao.setLeaf(CONVERSATION, 5L, CLOCK)
+                    next = Phase.LINK
+                    return block()
+                }
+            }
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(sseContent(FACTS_JSON))
+            server.enqueue(sseContent("""{"links":[{"new":1,"replaces":0}]}"""))
+            val host = host(server, dao, memories, ledgers) {}.copy(transactions = transactions)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val done = CompletableDeferred<Unit>()
+                PhaseExtractor(host, scope) { CLOCK }.enqueue(
+                    ExtractJob(CONVERSATION, batch(), turnId = 3L, onDone = { done.complete(Unit) }),
+                )
+                withTimeout(5_000) { done.await() }
+                assertEquals(expectedRequests, server.requestCount)
+                assertEquals(expectedLedgers.map { it.name }, ledgers.saved.map { it.phase })
+                assertEquals("active", memories.first().status)
+                assertEquals(1 + expectedLedgers.size, memories.size)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
     @Test
     fun batchThatFallsOffTheActivePathWritesNothingAndSkipsLink() =
         runBlocking {
@@ -111,6 +163,7 @@ class PhaseExtractorStaleBatchTest {
         server: MockWebServer,
         conversationDao: ConversationDaoStub,
         inserted: MutableList<MemoryEntity>,
+        ledgers: LedgerDaoStub = LedgerDaoStub(),
         onRequest: () -> Unit,
     ): TurnHost {
         val provider =
@@ -136,7 +189,7 @@ class PhaseExtractorStaleBatchTest {
             settings = SettingsRepository(SettingsDaoStub()),
             memories = MemoryRepository(MemoryDaoStub(inserted)),
             bindings = BindingRepository(BindingDaoStub()),
-            ledgers = LedgerRepository(LedgerDaoStub()),
+            ledgers = LedgerRepository(ledgers),
             httpClient =
                 OkHttpClient.Builder()
                     .addInterceptor { chain ->
@@ -148,6 +201,22 @@ class PhaseExtractorStaleBatchTest {
             play = EmptyPlayStore,
         )
     }
+
+    private fun existingPreference(): MemoryEntity =
+        MemoryEntity(
+            id = 1L,
+            conversationId = CONVERSATION,
+            subject = "角色",
+            relation = "likes",
+            objectText = "咖啡",
+            memoryType = "preference",
+            status = "active",
+            sourceMessageId = 1L,
+            rawText = "角色喜欢咖啡",
+            importance = 0.6,
+            createdAt = CLOCK,
+            updatedAt = CLOCK,
+        )
 
     private fun sseContent(content: String): MockResponse {
         val escaped = content.replace("\\", "\\\\").replace("\"", "\\\"")
@@ -283,7 +352,12 @@ class PhaseExtractorStaleBatchTest {
     }
 
     private class LedgerDaoStub : LedgerDao {
-        override suspend fun insert(entity: LedgerEntity): Long = entity.turnId
+        val saved = mutableListOf<LedgerEntity>()
+
+        override suspend fun insert(entity: LedgerEntity): Long {
+            saved += entity
+            return saved.size.toLong()
+        }
 
         override suspend fun latest(
             conversationId: Long,
@@ -311,7 +385,12 @@ class PhaseExtractorStaleBatchTest {
             status: String,
             requiredStatus: String,
             updatedAt: Long,
-        ): Int = error("unused")
+        ): Int {
+            val index = inserted.indexOfFirst { it.id == id && it.status == requiredStatus }
+            if (index < 0) return 0
+            inserted[index] = inserted[index].copy(status = status, updatedAt = updatedAt)
+            return 1
+        }
     }
 
     private companion object {
