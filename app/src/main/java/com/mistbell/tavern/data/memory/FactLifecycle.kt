@@ -29,9 +29,15 @@ object FactLifecycle {
     fun integrate(
         existing: List<MemoryFact>,
         incoming: List<MemoryFact>,
+    ): FactUpdate = integrate(existing, incoming, null)
+
+    fun integrate(
+        existing: List<MemoryFact>,
+        incoming: List<MemoryFact>,
+        activeMessageIds: Set<Long>?,
     ): FactUpdate {
         val live = existing.map { it.copy() }.toMutableList()
-        incoming.forEach { absorb(live, it) }
+        incoming.forEach { absorb(live, it, activeMessageIds) }
         val supersede =
             live.filter { fact ->
                 fact.id != 0L &&
@@ -44,43 +50,64 @@ object FactLifecycle {
     private fun absorb(
         live: MutableList<MemoryFact>,
         fact: MemoryFact,
+        activeMessageIds: Set<Long>?,
     ) {
-        if (duplicate(live, fact)) return
-        victims(live, fact).forEach { victim ->
+        val duplicate = duplicate(live, fact, activeMessageIds)
+        val victims =
+            if (duplicate && fact.relation in multiValue) {
+                // 多值重述不再清点名旧值，但解锁后重新出现的相反偏好仍要冲突掉。
+                PreferenceFacts.opposite(live, fact, activeMessageIds)
+            } else {
+                victims(live, fact, activeMessageIds).filterNot { duplicate && sameRow(it, fact) }
+            }
+        if (!duplicate) live += fact
+        victims.forEach { victim ->
             val index = live.indexOf(victim)
             if (index >= 0) live[index] = live[index].copy(status = FactStatus.SUPERSEDED)
         }
-        live += fact
     }
 
     private fun duplicate(
         live: List<MemoryFact>,
         fact: MemoryFact,
+        activeMessageIds: Set<Long>?,
     ): Boolean {
         return live.any { item ->
             item.status != FactStatus.SUPERSEDED &&
+                inScope(item, activeMessageIds) &&
                 sameKey(item, fact) &&
                 item.objectText == fact.objectText
         }
     }
 
+    private fun sameRow(
+        item: MemoryFact,
+        fact: MemoryFact,
+    ): Boolean = sameKey(item, fact) && item.objectText == fact.objectText
+
     private fun victims(
         live: List<MemoryFact>,
         fact: MemoryFact,
+        activeMessageIds: Set<Long>?,
     ): List<MemoryFact> {
+        PreferenceFacts.cancellationVictims(live, fact, activeMessageIds)?.let { return it }
         val keyed = fact.relation.isNotBlank() && fact.relation != OTHER
         val open =
             if (!keyed) {
                 emptyList()
             } else {
                 live.filter { item ->
-                    item.status == FactStatus.ACTIVE && sameKey(item, fact) && item.objectText != fact.objectText
+                    item.status == FactStatus.ACTIVE &&
+                        inScope(item, activeMessageIds) &&
+                        sameKey(item, fact) &&
+                        item.objectText != fact.objectText
                 }
             }
+        val opposite = PreferenceFacts.opposite(live, fact, activeMessageIds)
         return when {
-            !keyed -> emptyList()
-            fact.relation in multiValue -> open.filter { named(fact, it, open.size) }
-            else -> open
+            !keyed -> opposite
+            fact.relation in multiValue -> open.filter { named(fact, it, open.size) } + opposite
+            else -> open + opposite
         }
     }
 
@@ -107,6 +134,11 @@ object FactLifecycle {
     ): Boolean {
         return left.subject.trim() == right.subject.trim() && left.relation.trim() == right.relation.trim()
     }
+
+    private fun inScope(
+        item: MemoryFact,
+        activeMessageIds: Set<Long>?,
+    ): Boolean = activeMessageIds == null || BranchFacts.keeps(item.sourceMessageId, activeMessageIds)
 
     private const val OTHER = "other"
     private const val MIN_NAME = 2
