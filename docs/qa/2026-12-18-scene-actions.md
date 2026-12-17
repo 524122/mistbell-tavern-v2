@@ -33,9 +33,9 @@
 
 | 操作 | 界面实际看到 | 假端点请求体 | 库内记录 |
 |---|---|---|---|
-| 进入会话 | 顶部「雨夜书店」；原对话「要买书，还是躲雨？」；输入框上方行动行只有「翻看旧账本」「进入森林」；无玩法开关、无固定探路 | — | `messages` 1 条；`conversations.active_leaf_message_id=1`；`messages` 角色绑定命中 |
+| 进入会话 | 顶部「雨夜书店」；原对话「要买书，还是躲雨？」；输入框上方行动行只有「翻看旧账本」「进入森林」；无玩法开关、无固定探路 | — | `messages` 1 条；`conversations.active_leaf_message_id=1`；`story_bindings` 记录 `builtin.rainy-bookstore@1` 与摘要 `3e1c4b7e…7363`（行动行出现说明绑定摘要命中） |
 | 点「翻看旧账本」 | 状态行「钟声线索 有」；提示「已发现：钟声线索」；我「翻看旧账本」；角色回复「雨水顺着屋檐落下。」；行动行只剩「进入森林」 | 第 1 次请求：`system: 当前场景：雨夜书店\n体力 80\n钟声线索 true`；`assistant: 「要买书，还是躲雨？」`；宿主选项提示；`user: 翻看旧账本`（只出现一次） | `play_entries` id1 `cell clue_bell=true`（reason `bookstore.look_ledger`，anchor 2）；id2 `action bookstore.look_ledger`（anchor 2）；`active_leaf_message_id=3` |
-| 点「进入森林」 | 顶部场景变「森林岔路」；行动行显示「辨认足迹 · 感知检定，失败消耗 5 点体力」「循着足迹走去」「沿溪流走」（横向滚动还有「返回书店」）；「钟声线索 有」保留 | 第 2 次请求：`system: 当前场景：森林岔路\n体力 80\n钟声线索 true`；历史含「翻看旧账本」；`user: 进入森林` | id3 `scene bookstore→forest`（reason `bookstore.enter_forest`，anchor 4）；id4 `action bookstore.enter_forest`（anchor 4）；`active_leaf_message_id=5` |
+| 点「进入森林」 | 顶部场景变「森林岔路」；行动行显示「辨认足迹 · 感知检定，失败消耗 5 点体力」「循着足迹走去」「沿溪流走」；「钟声线索 有」保留。第 4 个行动「返回书店」在横向滚动区域外，本次未在屏幕上看到 | 第 2 次请求：`system: 当前场景：森林岔路\n体力 80\n钟声线索 true`；历史含「翻看旧账本」；`user: 进入森林` | id3 `scene bookstore→forest`（reason `bookstore.enter_forest`，anchor 4）；id4 `action bookstore.enter_forest`（anchor 4）；`active_leaf_message_id=5` |
 | 点「辨认足迹」 | 角色回复正文后追加一次「辨认足迹：掷出 9，调整 +8，难度 12，成功。」；提示「已发现：足迹」；行动行仍是森林行动 | 第 3 次请求：`system: 当前场景：森林岔路\n体力 80\n钟声线索 true`；`system: 辨认足迹：掷出 9，调整 +8，难度 12，成功。把这次结果讲进回复：在合适的位置原样写上 [[check:5]]，宿主会把它换成上面这句结果。不要自己改写掷骰、调整和难度，也不要复述数值。`；历史含此前全部消息；`user: 辨认足迹` | id5 `check`（roll 9，difficulty 12，modifier 8，success 1，初始 pending_prompt 1，anchor 6）；id6 `action forest.read_tracks`（value_text 为结果句，anchor 6）；id7 `ack`（path `"5"`，anchor 7）；消息 7 正文含结果句一次；`active_leaf_message_id=7` |
 | 返回角色列表再重新进入（退出重进） | 仍是「森林岔路」「钟声线索 有」、7 条消息与结果句；行动行仍是森林行动 | — | 同库状态不变，场景、已揭示线索与判定确认按路径重算 |
 
@@ -44,12 +44,14 @@
 - 判定待叙述时，注入溯源把「足迹」记为 `PLAYER_ONLY`「只给玩家看」`injected=false`，没有进入模型请求（请求 3 的 system 段没有「足迹」）。
 - 行动消息在请求历史里只出现一次，结算消息没有重复入库；模型漏写 `[[check:5]]` 时由宿主补句并记确认。
 - 重新进入会话后揭示提示不再重复出现，但已揭示的「钟声线索 有」与结果句仍在，说明揭示与确认都是持久化状态/路径推导，不依赖瞬时提示。
+- `play_entries` 的 `scene` 行 `turn_id` 沿用阶段 4 的写入时间戳（不是行动消息 id）；`PlayFold` 只按 `anchor_message_id` 与事件 id 折叠，`ActionSeed` 只用 `(conversationId, settlementId, actionId)`，都不依赖该列。
 
 清理：停止本地假端点，移除 `adb reverse`，卸载模拟器的 `com.mistbell.tavern` 与 `com.mistbell.tavern.test`，关闭模拟器。真机 `VOUSAA9DK7NBV8OV` 未覆盖安装、未执行卸载或清数据；本次没有在真机上验证。
 
 ## 未验证项与边界
 
 - **失败分支的界面实点未走**：固定种子下本次模拟器的「辨认足迹」落在成功支（掷出 9，成功），界面没有实际展示失败时的体力 80→75 与「循着足迹走去」消失。失败结算、扣血、写 `tracks_visible=false` 与整笔回滚已由 JVM `ActionExecutorTest` 与设备侧 `ActionSettlementTest`（真实 Room）覆盖；失败后的行动行仅测过 JVM 层。
+- **「返回书店」行动的界面点击未演练**：模拟器行动行横向滚动尝试触发了系统返回手势，未看到「返回书店」按钮；该行动的切换与保留线索由设备侧 `ActionSettlementTest`（真实 Room）覆盖，界面未实点。
 - **流式中断/停止生成续讲未在设备上演练**：写出结果句前/后停止、失败重试与下一轮普通 `send` 续讲由 JVM `ActionNarrationTest` 覆盖；设备侧只验证了数据库事务回滚与重试路径。
 - **连点与过期令牌的界面路径**：防重入与过期提示由 JVM `ChatViewModelPlayTest` 覆盖；模拟器未专门制造过期令牌（例如跨分支或在结算瞬间点击）。
 - **真实模型叙事一致性**：本次只连本地假 SSE 端点，没有验证真实模型是否遵守结果句与状态；按计划属阶段 7 的叙事一致性基线。

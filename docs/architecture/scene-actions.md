@@ -388,7 +388,7 @@ data class ActionResult(
 
 ```
 ┌ 森林岔路
-│ 辨认足迹：掷出 4，调整 +8，难度 12，失败。体力 80 改为 75。
+│ 辨认足迹：掷出 2，调整 +8，难度 12，失败。体力 80 改为 75。
 │
 │ 雨水冲散了泥地上的痕迹。你绕回岔路口，远处的钟声又响了一次。
 │
@@ -484,7 +484,7 @@ data class ActionResult(
 
 - 类型落点：`capability/scene/SceneAction.kt`（`SceneAction`、`CheckSpec`、`ActionOutcome`、`StateEffect` 与 `StateCondition`）、`ActionResolver.kt`（`OfferToken`、`ActionOffer`、`ActionDecision`）、`ActionResult.kt`（`ActionResult`、`StateChange`）、`ActionSeed.kt`、`ActionCopy.kt`；`StoryDefinition` 补上 `SceneDefinition.actions` 并纳入摘要覆盖；`BuiltInStories` 的《雨夜书店》v1 加入行动与键属性（`clue_bell` 为 `MODEL` + `hiddenUntilRevealed`，`tracks_visible` 为 `PLAYER` 默认 `true`，`vigor` 默认 80、范围 0..100，检定难度 12，失败消耗 5）。
 - 展示与复核：`ActionResolver.offers` 只返回当前场景且前提成立的行动，顺序按定义；`OfferToken` 为 `(storyId, version, sceneId, leafMessageId, revision)`，`revision` 是活跃路径折叠上应用的事件数。`decide` 依次核对定义命中绑定且场景无冲突、令牌完全一致（否则 `STALE`）、行动属于当前场景且前提仍成立（否则 `UNAVAILABLE`）。绑定缺失/版本或摘要不符/场景冲突时返回空行动列表，不补默认行动；`ActionOffer` 只带动作、公开风险与令牌，隐藏前提的名字与值不进入界面、提示词或拒绝原因，界面统一展示 `ActionCopy.STALE`「现在做不了这个行动，已刷新。」。
-- 结算事务：`ActionExecutor.execute` 在 `play.transact` 内重读并折叠快照、`decide`、追加一条 `USER` 行动消息（内容为 `action.label`，消息 id 即 `settlementId`）、由 `ActionSeed.of(conversationId, settlementId, actionId)` 派生种子并按 `SkillCheck.roll` 结算（有检定时）、写状态事件/场景转换/判定（`anchorMessageId = settlementId`）与行动记录。任一步失败整笔回滚（含行动消息）；`Rejected` 零副作用；`Failed` 捕获异常并回滚。检定沿用 `roll + modifier >= difficulty`（属性值除以 10 向下取整为调整值）；§9.2 示例「掷出 4，调整 +8，难度 12，失败」按此公式应为成功，按示例笔误处理，测试用固定种子分别覆盖成败两支。`clue_bell` 未揭示前不进提示词，注入溯源记 `PLAYER_ONLY`「尚未揭示」；`tracks_visible` 只给玩家看，不进模型上下文，失败写 `false` 后 `follow_tracks` 的前提不再成立。
+- 结算事务：`ActionExecutor.execute` 在 `play.transact` 内重读并折叠快照、`decide`、追加一条 `USER` 行动消息（内容为 `action.label`，消息 id 即 `settlementId`）、由 `ActionSeed.of(conversationId, settlementId, actionId)` 派生种子并按 `SkillCheck.roll` 结算（有检定时）、写状态事件/场景转换/判定（`anchorMessageId = settlementId`）与行动记录。任一步失败整笔回滚（含行动消息）；`Rejected` 零副作用；`Failed` 捕获异常并回滚。检定沿用 `roll + modifier >= difficulty`（属性值除以 10 向下取整为调整值）；§9.2 的失败示例已按公式校正为「掷出 2，调整 +8，难度 12，失败」（2+8=10 < 12），测试用固定种子分别覆盖成败两支。`clue_bell` 未揭示前不进提示词，注入溯源记 `PLAYER_ONLY`「尚未揭示」；`tracks_visible` 只给玩家看，不进模型上下文，失败写 `false` 后 `follow_tracks` 的前提不再成立。
 - 行动记录与仓储：`PlayStore` 增加 `ActionWrite`，`saveCheck` 返回新判定 id；`PlayRepository` 继续按锚点折叠路径，`kind = "action"` 的行不参与折叠，由 `ActionRecorder`（`RoomActionRecorder` 写 `play_entries`，`KIND_ACTION = "action"`）记录，`TurnHost.actionLog` 注入。**未改表结构**：仍为 Room v9，没有 v10 迁移。
 - 行动叙述：`TurnRunner.narrate(NarrateRequest)` 先确认行动消息仍是活跃叶末尾，否则返回固定错误 `ACTION_MOVED`「这个行动已经不在当前分支的末尾，已刷新。」；随后以行动消息为锚发起 MAIN 流式叙述：装配时剔除该行动消息再把行动文案作为「本轮输入」注入，历史里只出现一次；跳过 `PERSIST_USER`（行动消息已在结算事务落库）；有判定时注入待叙述结果句与 `[[check:id]]` 占位符，`CheckNarration` 保证结果句恰好一次，模型漏写时由宿主补在正文末尾并记 `ack`。请求失败或取消保留待叙述判定，可重试叙述且不会新增行动消息或重复扣费；半截回复已落库成为新叶时，续讲走下一轮普通 `send`，不再调 `narrate`，也不重写结果句。
 - 界面与流程：`ActionBar` 位于输入框上方、可横向滚动，按钮两行显示动作与公开风险；没有行动时不占高度。`ChatActionFlow` 在结算后刷新：`Applied` 显示明确揭示的短句「已发现：…」，`Rejected` 显示过期提示，`Failed` 显示错误；叙述失败或仍有待叙述判定时提示「结果已保留，可继续故事。」。`settling`/`sending` 期间禁用行动按钮，正文与输入草稿保留，`ChatViewModel.act` 防重入；`CharacterBackfill` 拆出世界书回填，让 ViewModel 停在函数数阈值内。
