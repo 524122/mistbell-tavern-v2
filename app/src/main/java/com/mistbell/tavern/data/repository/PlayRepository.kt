@@ -16,11 +16,13 @@ import com.mistbell.tavern.data.play.CheckWrite
 import com.mistbell.tavern.data.play.PlayStore
 
 /**
- * 玩法表的读写。单元格、判定、确认与场景转换都是带锚点的追加事件，读取时沿活跃路径折叠。
+ * 玩法表的读写。单元格、判定、确认、场景转换与行动记录都是带锚点的追加事件，
+ * 读取时沿活跃路径折叠。
  *
  * 旧行锚点为空，表示会话根，对整条会话生效；新事件锚定在写下去时的活跃叶，
  * 或由行动结算显式给出行动消息 id。写入必须放在 [transactions] 里。
  * 最近一次判定留给界面；[pendingChecks] 才是路径上还没叙述的全部判定。
+ * 快照同时带当前定义、活跃叶与路径事件修订号，行动令牌靠后两者判断过期。
  */
 class PlayRepository(
     private val dao: PlayDao,
@@ -38,12 +40,16 @@ class PlayRepository(
         val stored = dao.storyBinding(conversationId)?.toBinding()
         val definition = stored?.let(stories::find)
         val events = rows.mapNotNull { it.toPlayEvent() }
-        val folded = PlayFold.fold(definition, events, paths.activePathIds(conversationId))
+        val path = paths.activePathIds(conversationId)
+        val folded = PlayFold.fold(definition, events, path)
         return PlaySnapshot(
             scene = sceneOf(stored, definition, folded),
             cells = folded.cells,
             latestCheck = folded.latestCheck,
             pendingChecks = folded.pendingChecks,
+            definition = definition,
+            activeLeafId = paths.activeLeafId(conversationId),
+            revision = folded.revision,
         )
     }
 
@@ -74,9 +80,9 @@ class PlayRepository(
         dao.insert(write.toPlayEntry(anchor))
     }
 
-    override suspend fun saveCheck(write: CheckWrite) {
+    override suspend fun saveCheck(write: CheckWrite): Long {
         val anchor = write.anchorMessageId ?: paths.activeLeafId(write.conversationId)
-        dao.insert(write.toPlayEntry(anchor))
+        return dao.insert(write.toPlayEntry(anchor))
     }
 
     override suspend fun acknowledgeNarration(

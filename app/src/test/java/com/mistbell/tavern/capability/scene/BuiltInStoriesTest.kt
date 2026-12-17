@@ -31,7 +31,10 @@ class BuiltInStoriesTest {
         assertEquals(StateType.NUMBER, vigor.type)
         assertEquals(StateVisibility.MODEL, vigor.visibility)
         val clue = story.keys.first { it.path == BuiltInStories.KEY_CLUE_BELL }
-        assertEquals(StateVisibility.PLAYER, clue.visibility)
+        assertEquals(StateVisibility.MODEL, clue.visibility)
+        assertTrue(clue.hiddenUntilRevealed)
+        val tracks = story.keys.first { it.path == BuiltInStories.KEY_TRACKS_VISIBLE }
+        assertEquals(StateVisibility.PLAYER, tracks.visibility)
         assertTrue(BuiltInStories.find(story.binding()) != null)
     }
 }

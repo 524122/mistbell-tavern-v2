@@ -120,6 +120,11 @@ fun ChatScreen(
                     if (showTrace) TracePanel(state.trace, budget.panel)
                 }
             }
+            ActionBar(
+                offers = state.actionOffers,
+                enabled = !state.settling && !state.sending,
+                onAct = viewModel::act,
+            )
             InputBar(state = state, viewModel = viewModel)
         }
     }

@@ -5,10 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.mistbell.tavern.capability.PlayCopy
 import com.mistbell.tavern.capability.PlayRow
 import com.mistbell.tavern.capability.PlaySheet
+import com.mistbell.tavern.capability.scene.ActionOffer
+import com.mistbell.tavern.capability.scene.ActionResolver
 import com.mistbell.tavern.core.Phase
 import com.mistbell.tavern.data.interop.CardParser
 import com.mistbell.tavern.data.interop.CharacterCard
-import com.mistbell.tavern.data.interop.WorldBookParser
 import com.mistbell.tavern.data.local.entity.MessageEntity
 import com.mistbell.tavern.data.memory.FactStatus
 import com.mistbell.tavern.data.memory.MemoryFact
@@ -43,6 +44,8 @@ data class ChatUiState(
     val playRows: List<PlayRow> = emptyList(),
     /** 当前路径解析出的场景名；没有绑定故事或场景冲突时为空，不猜也不补。 */
     val sceneLabel: String? = null,
+    /** 当前场景里由宿主定义的可用行动；普通卡、旧会话与冲突状态为空。 */
+    val actionOffers: List<ActionOffer> = emptyList(),
     val checkText: String? = null,
     val playEnabled: Boolean = false,
     val playNotice: String? = null,
@@ -74,6 +77,13 @@ class ChatViewModel(
     private var loadedCharacterId = 0L
     private var conversationId = 0L
     private var job: Job? = null
+    private val actionFlow =
+        ChatActionFlow(
+            _state,
+            ActionSession({ conversationId }, { loadedCharacterId }, { card }),
+            runner,
+            { refreshMemories() },
+        )
 
     /**
      * 发送期间用户又改了输入框。
@@ -88,7 +98,7 @@ class ChatViewModel(
             card = CardParser.parse(entity.cardJson) ?: return@launch
             loadedCharacterId = characterId
             _state.update { it.copy(characterName = card.name) }
-            backfillWorldBook(characterId)
+            backfillWorldBook(card, characterId, runner.host.books)
             conversationId = conversationOf(characterId)
             // 开场白处理完才允许发送。抢发留下的「还没准备好」到这里清掉；真正的失败留在界面上。
             _state.update {
@@ -170,6 +180,18 @@ class ChatViewModel(
                 }
                 refreshMemories()
             }
+    }
+
+    /**
+     * 点一个宿主给出的规则行动：先结算落库，再在事务外发起一次叙述。
+     *
+     * 结算中与叙述中都禁用行动按钮；输入框草稿与正文保留。令牌过期或行动不可用时
+     * 只提示已刷新，不指出隐藏前提。叙述失败不回滚结算，提示结果已保留。
+     */
+    fun act(offer: ActionOffer) {
+        if (conversationId == 0L || _state.value.sending || _state.value.settling) return
+        _state.update { it.copy(settling = true, error = null, playNotice = null, streamingText = "") }
+        job = viewModelScope.launch { actionFlow.run(offer) }
     }
 
     fun stop() {
@@ -255,16 +277,6 @@ class ChatViewModel(
         }
     }
 
-    /**
-     * v2 时代导入的卡，世界书还躺在 card_json 里：这里补进表，之后一律按表取。
-     *
-     * 幂等：表里已经有就不动，免得把之后重新导入的内容冲掉。
-     */
-    private suspend fun backfillWorldBook(characterId: Long) {
-        val embedded = card.characterBook?.let { WorldBookParser.parse(it) } ?: return
-        runner.host.books.ensureForCharacter(characterId, embedded)
-    }
-
     @Suppress("TooGenericExceptionCaught")
     private suspend fun conversationOf(characterId: Long): Long {
         val existing = runner.host.chat.observeConversations(characterId).first()
@@ -312,6 +324,7 @@ class ChatViewModel(
                 memories = memories,
                 playEnabled = conversation?.playEnabled == true,
                 sceneLabel = snapshot.scene.sceneLabel,
+                actionOffers = ActionResolver.offers(snapshot),
                 playRows = PlaySheet.rows(snapshot.cells, snapshot.scene.keys),
                 checkText = check?.let(PlayCopy::checkLine),
                 checkPending = pending.isNotEmpty(),

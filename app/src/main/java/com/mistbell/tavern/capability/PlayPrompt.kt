@@ -25,6 +25,7 @@ data class PlayPrompt(
  * 一次已经结算的判定。正文由规则生成，不从模型回复里抄。
  *
  * [id] 为 0 表示还没落库。[pendingPrompt] 为真时，下一轮成功落库前可以注入一次。
+ * [name] 是结果句开头的行动名；旧演示的判定用内置固定名，故事行动用行动文案。
  */
 data class StoredCheck(
     val roll: Int,
@@ -34,6 +35,7 @@ data class StoredCheck(
     val changes: String,
     val id: Long = 0,
     val pendingPrompt: Boolean = false,
+    val name: String = BuiltInPlay.CHECK_NAME,
 )
 
 /**

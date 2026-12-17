@@ -4,7 +4,7 @@ package com.mistbell.tavern.capability
  * 玩法界面上的短句。
  *
  * 放在这里是为了不靠 Compose 也能核对：默认值和已经写下的 0 不是同一句话，
- * 待叙述的判定和更早的判定也不是同一句。
+ * 待叙述的判定和更早的判定也不是同一句。布尔与枚举在 StateText 里按类型显示。
  * 玩家聊天不再提供开关。固定探路的说明留在开发验证里，不从角色卡或当前剧情取目标。
  */
 object PlayCopy {
@@ -30,17 +30,18 @@ object PlayCopy {
             .take(SUMMARY_COUNT)
             .joinToString(" · ") { row ->
                 val word = if (row.settled) "当前" else "默认"
-                row.label + " " + word + " " + shown(row.value)
+                row.label + " " + word + " " + StateText.shown(row.type, row.value)
             }
     }
 
     /**
      * 只列已经写下的状态。没改过的默认体力、钱不出现在故事里。
+     * 未揭示的键在库里没有偏离默认值的行，因此也不会出现在摘要里。
      */
     fun settledSummary(rows: List<PlayRow>): String {
         return rows
             .filter { it.settled && !it.retired }
-            .joinToString(" · ") { row -> row.label + " " + shown(row.value) }
+            .joinToString(" · ") { row -> row.label + " " + StateText.shown(row.type, row.value) }
     }
 
     fun status(row: PlayRow): String = current(row) + "。" + owner(row)
@@ -84,7 +85,7 @@ object PlayCopy {
                 atFloor(row) -> "，已经到下限"
                 else -> ""
             }
-        return head + shown(row.value) + tail
+        return head + StateText.shown(row.type, row.value) + tail
     }
 
     private fun owner(row: PlayRow): String {

@@ -38,7 +38,9 @@ object PlaySheet {
                 min = key.min,
                 max = key.max,
                 playerWritable = key.writer == StateWriter.PLAYER && cell?.locked != true && cell?.retired != true,
-                hidden = key.visibility == StateVisibility.PLAYER,
+                hidden =
+                    key.visibility == StateVisibility.PLAYER ||
+                        (key.hiddenUntilRevealed && (cell == null || cell.value == key.defaultValue)),
                 retired = cell?.retired == true,
                 // 没有单元格时仍显示默认值，但 settled 为假，界面才能说出「还没改过」。
                 settled = cell != null,

@@ -13,6 +13,7 @@ import com.mistbell.tavern.data.prompt.PromptRoles
  * 调用方用 [PlayPrompt.include] 决定这一轮交不交，也决定状态段还要不要交。
  * 玩法开着但还没写过单元格时，可见键用默认值；故事会话用故事定义的键表与场景名。
  * 只给玩家看的键记一笔未注入，不进消息。模型看不到，也就没法把它写回去。
+ * 标了「揭示后注入」的键在偏离默认值之前同样不进消息，进溯源时记未揭示。
  * 多个待叙述判定各自占一段，按路径顺序排列；正文里每个结果句由宿主保证只出现一次。
  */
 object StateContributor {
@@ -20,6 +21,7 @@ object StateContributor {
     private const val STATE_KIND = "STATE"
     private const val CHECK_KIND = "CHECK"
     private const val HIDDEN = "只给玩家看"
+    private const val UNREVEALED = "尚未揭示"
     private const val EMPTY = "（无）"
     private const val SCENE_PREFIX = "当前场景："
 
@@ -53,7 +55,7 @@ object StateContributor {
                     ),
                 )
             }
-        return visible + hidden(play.cells, play.keys)
+        return visible + keptOut(play.cells, play.keys)
     }
 
     /**
@@ -76,11 +78,12 @@ object StateContributor {
         keys
             .filter { it.visibility == StateVisibility.MODEL }
             .filter { byPath[it.path]?.retired != true }
+            .filter { key -> !key.hiddenUntilRevealed || revealed(key, byPath[key.path]) }
             .forEach { key -> lines += line(key, byPath[key.path]?.value ?: key.defaultValue) }
         return lines.joinToString("\n")
     }
 
-    private fun hidden(
+    private fun keptOut(
         cells: List<StateCell>,
         keys: List<StateKey>,
     ): List<Contribution> {
@@ -88,16 +91,31 @@ object StateContributor {
         return keys
             .filter { it.visibility == StateVisibility.PLAYER }
             .filter { byPath[it.path]?.retired != true }
-            .map { key ->
-                val value = byPath[key.path]?.value ?: key.defaultValue
-                Contribution(
-                    Slot.STATE,
-                    0,
-                    Piece("当前状态", SOURCE, STATE_KIND, line(key, value), PromptRoles.SYSTEM),
-                    Fate(included = false, dropNote = HIDDEN, decision = Ledgers.PLAYER_ONLY),
-                )
-            }
+            .map { key -> hiddenEntry(key, HIDDEN) } +
+            keys
+                .filter { it.visibility == StateVisibility.MODEL && it.hiddenUntilRevealed }
+                .filter { byPath[it.path]?.retired != true }
+                .filter { key -> !revealed(key, byPath[key.path]) }
+                .map { key -> hiddenEntry(key, UNREVEALED) }
     }
+
+    private fun hiddenEntry(
+        key: StateKey,
+        note: String,
+    ): Contribution {
+        return Contribution(
+            Slot.STATE,
+            0,
+            Piece("当前状态", SOURCE, STATE_KIND, line(key, key.defaultValue), PromptRoles.SYSTEM),
+            Fate(included = false, dropNote = note, decision = Ledgers.PLAYER_ONLY),
+        )
+    }
+
+    /** 偏离默认值才算被揭示：例如默认 false 的线索键写成 true 后才进入提示词。 */
+    private fun revealed(
+        key: StateKey,
+        cell: StateCell?,
+    ): Boolean = cell != null && cell.value != key.defaultValue
 
     private fun line(
         key: StateKey,

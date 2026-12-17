@@ -4,9 +4,14 @@ import com.mistbell.tavern.capability.BuiltInPlay
 import com.mistbell.tavern.capability.SkillCheck
 import com.mistbell.tavern.capability.StateCell
 import com.mistbell.tavern.capability.StoredCheck
+import com.mistbell.tavern.capability.scene.ActionCopy
+import com.mistbell.tavern.capability.scene.ActionOffer
 import com.mistbell.tavern.capability.scene.BuiltInStories
 import com.mistbell.tavern.capability.scene.PlaySnapshot
 import com.mistbell.tavern.capability.scene.SceneState
+import com.mistbell.tavern.capability.scene.SceneTransitionResult
+import com.mistbell.tavern.capability.scene.SceneTransitionWrite
+import com.mistbell.tavern.capability.scene.StoryDefinition
 import com.mistbell.tavern.data.interop.CardJson
 import com.mistbell.tavern.data.interop.CharacterCard
 import com.mistbell.tavern.data.local.dao.BindingDao
@@ -347,6 +352,111 @@ class ChatViewModelPlayTest {
             assertNotNull(viewModel.state.value.error)
         }
 
+    @Test
+    fun boundStoryOffersActionsWhileAnOrdinaryConversationHasNone() =
+        runTest {
+            val story = BuiltInStories.rainyBookstore
+            val scene =
+                SceneState(
+                    binding = story.binding(),
+                    sceneId = BuiltInStories.SCENE_BOOKSTORE,
+                    sceneLabel = "雨夜书店",
+                    keys = story.keys,
+                )
+            val snapshot =
+                PlaySnapshot(
+                    scene = scene,
+                    definition = story,
+                    activeLeafId = 7L,
+                    revision = 2L,
+                )
+            val bound = viewModel(ScenePlayStore(scene, snapshot))
+            bound.load(CHARACTER)
+
+            assertEquals(
+                listOf(BuiltInStories.ACTION_LOOK_LEDGER, BuiltInStories.ACTION_ENTER_FOREST),
+                bound.state.value.actionOffers.map { it.actionId },
+            )
+            val offer = bound.state.value.actionOffers.first()
+            assertEquals("翻看旧账本", offer.label)
+            assertEquals(7L, offer.token.leafMessageId)
+            assertEquals(2L, offer.token.revision)
+
+            val ordinary = viewModel(GatePlayStore())
+            ordinary.load(CHARACTER)
+            assertTrue(ordinary.state.value.actionOffers.isEmpty())
+            assertTrue(ordinary.state.value.sceneLabel == null)
+        }
+
+    @Test
+    fun actingOnceSettlesAndKeepsTheDraftWhileTheStoreIsBusy() =
+        runTest {
+            val story = BuiltInStories.rainyBookstore
+            val gate = CompletableDeferred<Unit>()
+            val play = StoryPlayStore(story, gate)
+            val messages = MessageDaoStub()
+            val viewModel = viewModel(play, messages = messages)
+            viewModel.load(CHARACTER)
+            val offer = viewModel.state.value.actionOffers.first()
+            assertEquals(BuiltInStories.ACTION_LOOK_LEDGER, offer.actionId)
+
+            viewModel.onInputChange("我来躲雨")
+            viewModel.act(offer)
+            assertTrue(viewModel.state.value.settling)
+            assertEquals(1, play.settlements)
+            assertEquals("我来躲雨", viewModel.state.value.input)
+            viewModel.act(offer)
+            assertEquals(1, play.settlements)
+            viewModel.onInputChange("再看看")
+            assertEquals("再看看", viewModel.state.value.input)
+
+            gate.complete(Unit)
+
+            assertFalse(viewModel.state.value.settling)
+            assertFalse(viewModel.state.value.sending)
+            assertEquals("再看看", viewModel.state.value.input)
+            assertEquals("true", play.written.first { it.path == BuiltInStories.KEY_CLUE_BELL }.value)
+            assertEquals(
+                listOf(BuiltInStories.ACTION_ENTER_FOREST),
+                viewModel.state.value.actionOffers.map { it.actionId },
+            )
+            assertTrue(messages.stored().any { it.role == "user" && it.content == "翻看旧账本" })
+            assertEquals(1, messages.stored().count { it.role == "user" && it.content == "翻看旧账本" })
+            assertEquals(ActionCopy.RESULT_KEPT, viewModel.state.value.playNotice)
+            assertNotNull(viewModel.state.value.error)
+        }
+
+    @Test
+    fun staleAndHiddenActionsOnlyAskForARefresh() =
+        runTest {
+            val story = BuiltInStories.rainyBookstore
+            val play = StoryPlayStore(story)
+            val messages = MessageDaoStub()
+            val viewModel = viewModel(play, messages = messages)
+            viewModel.load(CHARACTER)
+            val current = viewModel.state.value.actionOffers.first()
+
+            viewModel.act(current.copy(token = current.token.copy(revision = current.token.revision + 1)))
+            assertFalse(viewModel.state.value.settling)
+            assertEquals(ActionCopy.STALE, viewModel.state.value.playNotice)
+            assertTrue(viewModel.state.value.error == null)
+            assertEquals(1, play.settlements)
+            assertTrue(messages.stored().isEmpty())
+            assertTrue(play.written.isEmpty())
+
+            val hidden = StoryPlayStore(story, initialCells = listOf(StateCell(BuiltInStories.KEY_CLUE_BELL, "true")))
+            val guarded = viewModel(hidden, messages = messages)
+            guarded.load(CHARACTER)
+            val token = guarded.state.value.actionOffers.first().token
+            guarded.act(ActionOffer(BuiltInStories.ACTION_LOOK_LEDGER, "翻看旧账本", null, token))
+            assertFalse(guarded.state.value.settling)
+            assertEquals(ActionCopy.STALE, guarded.state.value.playNotice)
+            assertFalse(guarded.state.value.playNotice.orEmpty().contains("钟声"))
+            assertFalse(guarded.state.value.playNotice.orEmpty().contains("线索"))
+            assertTrue(messages.stored().isEmpty())
+            assertTrue(hidden.written.none { it.path == BuiltInStories.KEY_CLUE_BELL && it.value == "false" })
+        }
+
     private fun traceReply(content: String): MockResponse {
         val event = """{"choices":[{"delta":{"content":"$content"}}]}"""
         return MockResponse()
@@ -443,8 +553,9 @@ class ChatViewModelPlayTest {
             saved += write.cell
         }
 
-        override suspend fun saveCheck(write: CheckWrite) {
+        override suspend fun saveCheck(write: CheckWrite): Long {
             check = write.check.copy(id = CHECK_ID, pendingPrompt = true)
+            return CHECK_ID
         }
 
         override suspend fun acknowledgeNarration(
@@ -473,7 +584,7 @@ class ChatViewModelPlayTest {
 
         override suspend fun saveCell(write: CellWrite) = Unit
 
-        override suspend fun saveCheck(write: CheckWrite) = Unit
+        override suspend fun saveCheck(write: CheckWrite): Long = 0L
 
         override suspend fun acknowledgeNarration(
             conversationId: Long,
@@ -500,7 +611,7 @@ class ChatViewModelPlayTest {
 
         override suspend fun saveCell(write: CellWrite) = Unit
 
-        override suspend fun saveCheck(write: CheckWrite) = Unit
+        override suspend fun saveCheck(write: CheckWrite): Long = 0L
 
         override suspend fun acknowledgeNarration(
             conversationId: Long,
@@ -512,6 +623,7 @@ class ChatViewModelPlayTest {
 
     private class ScenePlayStore(
         private val scene: SceneState,
+        private val snapshot: PlaySnapshot = PlaySnapshot(scene = scene),
     ) : PlayStore {
         override suspend fun <T> transact(block: suspend PlayStore.() -> T): T = block()
 
@@ -523,7 +635,7 @@ class ChatViewModelPlayTest {
 
         override suspend fun saveCell(write: CellWrite) = Unit
 
-        override suspend fun saveCheck(write: CheckWrite) = Unit
+        override suspend fun saveCheck(write: CheckWrite): Long = 0L
 
         override suspend fun acknowledgeNarration(
             conversationId: Long,
@@ -532,7 +644,93 @@ class ChatViewModelPlayTest {
             now: Long,
         ) = Unit
 
-        override suspend fun read(conversationId: Long): PlaySnapshot = PlaySnapshot(scene = scene)
+        override suspend fun read(conversationId: Long): PlaySnapshot = snapshot
+    }
+
+    private class StoryPlayStore(
+        private val story: StoryDefinition,
+        private val gate: CompletableDeferred<Unit>? = null,
+        initialCells: List<StateCell> = emptyList(),
+    ) : PlayStore {
+        var settlements = 0
+        private val cells = initialCells.toMutableList()
+        private val checks = mutableListOf<StoredCheck>()
+        private var nextCheckId = 1L
+        private var revision = 0L
+        private var leaf: Long? = null
+        private var sceneId = story.initialScene
+        val written: List<StateCell> get() = cells.toList()
+
+        override suspend fun <T> transact(block: suspend PlayStore.() -> T): T {
+            settlements += 1
+            gate?.await()
+            return block()
+        }
+
+        override suspend fun cells(conversationId: Long): List<StateCell> = cells.toList()
+
+        override suspend fun latestCheck(conversationId: Long): StoredCheck? = checks.lastOrNull()
+
+        override suspend fun pendingChecks(conversationId: Long): List<StoredCheck> = checks.filter { it.pendingPrompt }
+
+        override suspend fun read(conversationId: Long): PlaySnapshot =
+            PlaySnapshot(
+                scene =
+                    SceneState(
+                        binding = story.binding(),
+                        sceneId = sceneId,
+                        sceneLabel = story.scene(sceneId)?.label,
+                        keys = story.keys,
+                    ),
+                cells = cells.toList(),
+                latestCheck = checks.lastOrNull(),
+                pendingChecks = checks.filter { it.pendingPrompt },
+                definition = story,
+                activeLeafId = leaf,
+                revision = revision,
+            )
+
+        override suspend fun saveCell(write: CellWrite) {
+            cells.removeAll { it.path == write.cell.path }
+            cells += write.cell
+            revision += 1
+            leaf = write.anchorMessageId ?: leaf
+        }
+
+        override suspend fun saveCheck(write: CheckWrite): Long {
+            val id = nextCheckId
+            nextCheckId += 1
+            checks += write.check.copy(id = id, pendingPrompt = true)
+            revision += 1
+            leaf = write.anchorMessageId ?: leaf
+            return id
+        }
+
+        override suspend fun acknowledgeNarration(
+            conversationId: Long,
+            checkIds: List<Long>,
+            assistantMessageId: Long,
+            now: Long,
+        ) {
+            val targets = checkIds.toSet()
+            checks.replaceAll { if (it.id in targets) it.copy(pendingPrompt = false) else it }
+        }
+
+        override suspend fun transition(write: SceneTransitionWrite): SceneTransitionResult {
+            val target = story.scene(write.toScene)
+            val wrongFrom = write.expectedFrom != null && write.expectedFrom != sceneId
+            return when {
+                target == null -> SceneTransitionResult.Rejected("未定义")
+                wrongFrom -> SceneTransitionResult.Rejected("起点不对")
+                else -> {
+                    val from = sceneId
+                    sceneId = write.toScene
+                    revision += 1
+                    leaf = write.anchorMessageId ?: leaf
+                    SceneTransitionResult.Applied(from, target.id)
+                }
+            }
+        }
     }
 
     private class CharacterDaoStub(

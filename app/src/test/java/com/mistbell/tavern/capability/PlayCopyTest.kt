@@ -71,6 +71,29 @@ class PlayCopyTest {
         assertFalse(narratedLine.contains("还没讲"))
     }
 
+    @Test
+    fun booleanRowsSpeakInYesAndNoAndStayHiddenUntilRevealed() {
+        val story = BuiltInStories.rainyBookstore
+        val untouched = PlaySheet.rows(emptyList(), story.keys)
+        val hiddenClue = untouched.first { it.path == BuiltInStories.KEY_CLUE_BELL }
+        assertTrue(hiddenClue.hidden)
+
+        val rows =
+            PlaySheet.rows(
+                listOf(
+                    StateCell(BuiltInStories.KEY_CLUE_BELL, "true"),
+                    StateCell(BuiltInStories.KEY_TRACKS_VISIBLE, "false"),
+                ),
+                story.keys,
+            )
+        val clue = rows.first { it.path == BuiltInStories.KEY_CLUE_BELL }
+        val tracks = rows.first { it.path == BuiltInStories.KEY_TRACKS_VISIBLE }
+
+        assertFalse(clue.hidden)
+        assertEquals("钟声线索 有", PlayCopy.settledSummary(listOf(clue)))
+        assertEquals("足迹 没有", PlayCopy.settledSummary(listOf(tracks)))
+    }
+
     private fun sample(pending: Boolean) =
         StoredCheck(
             roll = ROLL,

@@ -137,6 +137,37 @@ class StatePromptTest {
         assertTrue(messages.contains(SkillCheck.prose(second)))
     }
 
+    @Test
+    fun unrevealedClueStaysOutOfThePromptUntilTheRuleWritesIt() {
+        val story = BuiltInStories.rainyBookstore
+        val hidden =
+            build(
+                PlayPrompt(
+                    include = true,
+                    keys = story.keys,
+                    scene = "雨夜书店",
+                ),
+            )
+        val hiddenText = hidden.messages.joinToString("\n") { it.content }
+
+        assertFalse(hiddenText.contains("钟声线索"))
+        assertFalse(hiddenText.contains(BuiltInStories.KEY_CLUE_BELL))
+        assertTrue(hidden.ledger.entries.any { it.body.decision == Ledgers.PLAYER_ONLY })
+
+        val revealed =
+            build(
+                PlayPrompt(
+                    cells = listOf(StateCell(BuiltInStories.KEY_CLUE_BELL, "true")),
+                    include = true,
+                    keys = story.keys,
+                    scene = "雨夜书店",
+                ),
+            )
+        val revealedText = revealed.messages.joinToString("\n") { it.content }
+
+        assertTrue(revealedText.contains("钟声线索"))
+    }
+
     private fun pendingCheck(
         id: Long,
         changes: String,

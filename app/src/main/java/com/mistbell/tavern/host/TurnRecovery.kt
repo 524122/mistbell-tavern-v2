@@ -44,7 +44,7 @@ internal object TurnRecovery {
         return try {
             Result.success(host.chat.listMessages(conversationId))
         } catch (error: CancellationException) {
-            throw error as? SendStopped ?: SendStopped(userSaved = userSaved, cause = error)
+            throw stopped(error, userSaved)
         } catch (error: Exception) {
             Result.failure(error)
         }
@@ -91,6 +91,12 @@ internal object TurnRecovery {
             error
         }
     }
+
+    /** 取消交给调用方时统一包成 [SendStopped]：已经是它就不重复包，否则补上消息落库与否。 */
+    fun stopped(
+        error: CancellationException,
+        userSaved: Boolean,
+    ): SendStopped = error as? SendStopped ?: SendStopped(userSaved = userSaved, cause = error)
 
     /** 界面要显示的原因。异常自己没带消息时用调用方给的通用说法。 */
     fun reason(
