@@ -1,8 +1,9 @@
 # 场景与行动规则设计
 
-- 状态：设计稿（阶段 3 交付；阶段 4 起按本文实现，实现前不改动现行 ADR）
+- 状态：设计稿；阶段 4 已按本文实现场景状态与恢复（故事绑定、锚点事件与路径折叠、多待叙述判定、场景名展示），行动定义与执行留阶段 5
 - 日期：2026-12-18
-- 分支：`docs/scene-action-design`
+- 分支：`docs/scene-action-design`（设计）；`feat/scene-state`（阶段 4 实现）
+- 阶段 4 验收记录：[2026-12-18 场景状态与恢复](../qa/2026-12-18-scene-state.md)
 - 范围：宿主内置的场景与行动规则、状态归属、执行边界与旧会话迁移；先用原创示范故事《雨夜书店》验证一套明确定义
 - 相关：ADR-0005（可玩性方向与状态模型边界）、ADR-0002（回合账本）、ADR-0003（扩展边界）、ADR-0004（增量吸收）、[故事内交互设计原则](story-experience.md)、[玩法评测口径](playability-eval.md)、[回合账本设计](turn-ledger.md)
 - 现状依据：`capability/StateBook.kt`、`capability/SkillCheck.kt`、`capability/BuiltInPlay.kt`、`capability/StateContributor.kt`、`host/PlayActions.kt`、`host/CheckNarration.kt`、`host/TurnRunner.kt`、`data/play/PlayStore.kt`、`data/repository/PlayRepository.kt`、`data/story/StoryOptions.kt`、`data/chat/ActivePath.kt`、`ui/chat/ChatViewModel.kt`、`ui/chat/StorySurface.kt`
@@ -468,6 +469,15 @@ data class ActionResult(
 - **`ExtractBatch` 计数**：行动消息计入每 3 条用户消息的抽取批次，可能让行动短语进入记忆；若后续实测噪声明显，再评估给行动消息打类型标记并排除出抽取，那是新需求。
 - **无对话结算**（如确认推进一周）：与消息锚点模型冲突，另立设计或 ADR；本阶段不实现。
 - **卡与扩展声明规则**：明确不做；任何放开先另写 ADR。
+
+## 阶段 4 实现说明（2026-12-18）
+
+- 类型落点：`capability/scene/StoryDefinition.kt`（`StoryDefinition`、`SceneDefinition`、`StoryBinding`、`StoryCatalog`）、`BuiltInStories.kt`、`PlayFold.kt`（`PlayLogEvent`、`SceneState`、`PlaySnapshot`、`PlayFold`）、`SceneTransition.kt`（`SceneTransitionWrite`、`SceneTransitionResult`）。`SceneAction`、`ActionResolver`、`ActionExecutor`、`ActionResult`、`ActionOffer` 留阶段 5。
+- 仓储与折叠：`PlayRepository` 把单元格、判定、叙述确认、场景转换都作为带 `anchor_message_id` 的追加事件写入，沿 `ChatPlayPaths` 给出的活跃路径折叠；旧行锚点为空即会话根。无绑定、版本/摘要不符或转换链接不上都失败即关闭，不提供场景名。
+- 判定确认：`ack` 事件挂在助手消息上，待叙述判定由路径推导，同一行动的另一片回复叶仍会重讲同一结果。`CheckNarration` 支持判定列表，每条结果句恰好出现一次。
+- 提示词：`playPromptOf` 由 `PlaySnapshot` 决定状态段、场景名、键表与待叙述判定；故事场景与可见状态并入 `Slot.STATE` 的「当前状态」文本（首行「当前场景：…」），判定仍占 `Slot.CHECK`，未新增席位。
+- 界面：聊天页在场景可判定时显示场景名；行动行尚未接入。绑定只由宿主/仓储显式写入，进入内置故事的用户入口留阶段 5/6。
+- 与设计稿的差异：`pending_prompt` 列保留为旧数据候选标记，新判定以 `ack` 事件是否在其后为准；`play_enabled` 不改写，只用于无绑定旧会话；故事绑定通过 `story_bindings` 表与仓储 API 完成。
 
 ## 附：本文回答的六个问题
 
