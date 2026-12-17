@@ -78,7 +78,7 @@ fun ChatScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showTrace by remember { mutableStateOf(false) }
     var showMemory by remember { mutableStateOf(false) }
-    val surface = storySurface(state.playRows, state.checkPending, state.playNotice)
+    val surface = storySurface(state.playRows, state.checkPending, state.playNotice, state.sceneLabel)
     LaunchedEffect(characterId) { viewModel.load(characterId) }
 
     Scaffold(
@@ -142,7 +142,7 @@ private fun StoryChrome(
         }
     }
     if (surface.showConsequences) {
-        ConsequenceBar(state, surface.summary, maxHeight)
+        ConsequenceBar(state, surface, maxHeight)
     }
     if (surface.showProbe) {
         TextButton(onClick = { viewModel.play(PlayAction.Probe) }) {
@@ -158,7 +158,7 @@ private fun StoryChrome(
 @Composable
 private fun ConsequenceBar(
     state: ChatUiState,
-    summary: String,
+    surface: StorySurface,
     maxHeight: Dp,
 ) {
     Column(
@@ -170,8 +170,11 @@ private fun ConsequenceBar(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (summary.isNotEmpty()) {
-            Text(summary, style = MaterialTheme.typography.bodyMedium)
+        surface.sceneLabel?.let { label ->
+            Text(label, style = MaterialTheme.typography.titleSmall)
+        }
+        if (surface.summary.isNotEmpty()) {
+            Text(surface.summary, style = MaterialTheme.typography.bodyMedium)
         }
         state.playNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.checkPending && !state.checkText.isNullOrBlank()) {

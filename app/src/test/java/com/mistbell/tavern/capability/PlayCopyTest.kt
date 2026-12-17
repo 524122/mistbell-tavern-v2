@@ -1,5 +1,6 @@
 package com.mistbell.tavern.capability
 
+import com.mistbell.tavern.capability.scene.BuiltInStories
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,6 +41,21 @@ class PlayCopyTest {
 
         assertEquals("体力 75", PlayCopy.settledSummary(rows))
         assertTrue(PlayCopy.summary(rows).contains("默认"))
+    }
+
+    @Test
+    fun storyKeysUseTheirOwnLabelsAndMarkHiddenKeys() {
+        val story = BuiltInStories.rainyBookstore
+        val rows = PlaySheet.rows(listOf(StateCell(BuiltInStories.KEY_VIGOR, "75")), story.keys)
+        val vigor = rows.first { it.path == BuiltInStories.KEY_VIGOR }
+        val clue = rows.first { it.path == BuiltInStories.KEY_CLUE_BELL }
+
+        assertEquals("体力", vigor.label)
+        assertTrue(vigor.settled)
+        assertEquals("钟声线索", clue.label)
+        assertTrue(clue.hidden)
+        assertFalse(clue.settled)
+        assertEquals("体力 75", PlayCopy.settledSummary(rows))
     }
 
     @Test

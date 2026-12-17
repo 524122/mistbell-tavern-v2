@@ -1,118 +1,120 @@
 package com.mistbell.tavern.data.repository
 
-import com.mistbell.tavern.capability.StateBook
 import com.mistbell.tavern.capability.StateCell
 import com.mistbell.tavern.capability.StoredCheck
+import com.mistbell.tavern.capability.scene.BuiltInStories
+import com.mistbell.tavern.capability.scene.PlayFold
+import com.mistbell.tavern.capability.scene.PlaySnapshot
+import com.mistbell.tavern.capability.scene.SceneTransitionResult
+import com.mistbell.tavern.capability.scene.SceneTransitionWrite
+import com.mistbell.tavern.capability.scene.StoryBinding
+import com.mistbell.tavern.capability.scene.StoryCatalog
 import com.mistbell.tavern.data.local.dao.PlayDao
-import com.mistbell.tavern.data.local.entity.PlayEntryEntity
+import com.mistbell.tavern.data.local.entity.StoryBindingEntity
 import com.mistbell.tavern.data.play.CellWrite
 import com.mistbell.tavern.data.play.CheckWrite
 import com.mistbell.tavern.data.play.PlayStore
 
 /**
- * 玩法表的读写。单元格按路径覆盖，判定只追加。
+ * 玩法表的读写。单元格、判定、确认与场景转换都是带锚点的追加事件，读取时沿活跃路径折叠。
  *
- * 覆盖是先删后插，必须放在 [transactions] 里。事务外删完再插，中途失败会把旧值弄没。
- * 最近一次判定留给界面。[pendingCheck] 才是还没叙述的那一次。
+ * 旧行锚点为空，表示会话根，对整条会话生效；新事件锚定在写下去时的活跃叶，
+ * 或由行动结算显式给出行动消息 id。写入必须放在 [transactions] 里。
+ * 最近一次判定留给界面；[pendingChecks] 才是路径上还没叙述的全部判定。
  */
 class PlayRepository(
     private val dao: PlayDao,
+    private val paths: PlayPathSource,
     private val transactions: TransactionRunner,
+    private val stories: StoryCatalog = BuiltInStories,
 ) : PlayStore {
     override suspend fun <T> transact(block: suspend PlayStore.() -> T): T {
         val store = this
         return transactions { store.block() }
     }
 
-    override suspend fun cells(conversationId: Long): List<StateCell> {
-        return dao.list(conversationId).filter { it.kind == KIND_CELL }.map { it.toCell() }
+    override suspend fun read(conversationId: Long): PlaySnapshot {
+        val rows = dao.list(conversationId)
+        val stored = dao.storyBinding(conversationId)?.toBinding()
+        val definition = stored?.let(stories::find)
+        val events = rows.mapNotNull { it.toPlayEvent() }
+        val folded = PlayFold.fold(definition, events, paths.activePathIds(conversationId))
+        return PlaySnapshot(
+            scene = sceneOf(stored, definition, folded),
+            cells = folded.cells,
+            latestCheck = folded.latestCheck,
+            pendingChecks = folded.pendingChecks,
+        )
     }
 
-    override suspend fun latestCheck(conversationId: Long): StoredCheck? {
-        return dao.list(conversationId).lastOrNull { it.kind == KIND_CHECK }?.toCheck()
-    }
+    override suspend fun cells(conversationId: Long): List<StateCell> = read(conversationId).cells
 
-    override suspend fun pendingCheck(conversationId: Long): StoredCheck? {
-        val pending = dao.list(conversationId).lastOrNull { it.kind == KIND_CHECK && it.pendingPrompt }
-        return pending?.toCheck()
+    override suspend fun latestCheck(conversationId: Long): StoredCheck? = read(conversationId).latestCheck
+
+    override suspend fun pendingChecks(conversationId: Long): List<StoredCheck> = read(conversationId).pendingChecks
+
+    override suspend fun bindStory(
+        conversationId: Long,
+        binding: StoryBinding,
+        now: Long,
+    ) {
+        dao.bindStory(
+            StoryBindingEntity(
+                conversationId = conversationId,
+                storyId = binding.storyId,
+                storyVersion = binding.version,
+                storyDigest = binding.digest,
+                createdAt = now,
+            ),
+        )
     }
 
     override suspend fun saveCell(write: CellWrite) {
-        dao.deleteCell(write.conversationId, KIND_CELL, write.cell.path)
-        dao.insert(write.toEntity())
+        val anchor = write.anchorMessageId ?: paths.activeLeafId(write.conversationId)
+        dao.insert(write.toPlayEntry(anchor))
     }
 
     override suspend fun saveCheck(write: CheckWrite) {
-        dao.insert(write.toEntity())
+        val anchor = write.anchorMessageId ?: paths.activeLeafId(write.conversationId)
+        dao.insert(write.toPlayEntry(anchor))
     }
 
-    override suspend fun acknowledgePrompt(
+    override suspend fun acknowledgeNarration(
         conversationId: Long,
-        checkId: Long,
+        checkIds: List<Long>,
+        assistantMessageId: Long,
+        now: Long,
     ) {
-        if (checkId <= 0L) return
-        dao.clearPendingUpTo(conversationId, KIND_CHECK, checkId)
+        if (checkIds.isEmpty() || assistantMessageId <= 0L) return
+        val existing =
+            dao
+                .list(conversationId)
+                .filter { it.kind == KIND_ACK && it.anchorMessageId == assistantMessageId }
+                .map { it.path }
+                .toSet()
+        checkIds
+            .distinct()
+            .filter { it > 0L && it.toString() !in existing }
+            .forEach { checkId -> dao.insert(ackEntry(conversationId, checkId, assistantMessageId, now)) }
     }
 
-    private companion object {
-        const val KIND_CELL = "cell"
-        const val KIND_CHECK = "check"
+    override suspend fun transition(write: SceneTransitionWrite): SceneTransitionResult {
+        return transactions {
+            val stored = dao.storyBinding(write.conversationId)?.toBinding()
+            val definition = stored?.let(stories::find)
+            val path = paths.activePathIds(write.conversationId)
+            val folded =
+                definition?.let { story ->
+                    PlayFold.fold(story, dao.list(write.conversationId).mapNotNull { it.toPlayEvent() }, path)
+                }
+            when (val plan = planTransition(write, stored, definition, folded, path)) {
+                is TransitionPlan.Blocked -> SceneTransitionResult.Rejected(plan.reason)
+                is TransitionPlan.Move -> {
+                    val anchor = plan.anchorMessageId ?: paths.activeLeafId(write.conversationId)
+                    dao.insert(transitionEntry(write, plan.fromScene, anchor))
+                    SceneTransitionResult.Applied(plan.fromScene, write.toScene)
+                }
+            }
+        }
     }
-}
-
-private fun PlayEntryEntity.toCell(): StateCell {
-    return StateCell(path = path, value = valueText, locked = locked, retired = retired)
-}
-
-private fun PlayEntryEntity.toCheck(): StoredCheck {
-    return StoredCheck(
-        roll = roll,
-        difficulty = difficulty,
-        modifier = modifier,
-        success = success,
-        changes = valueText,
-        id = id,
-        pendingPrompt = pendingPrompt,
-    )
-}
-
-private fun CellWrite.toEntity(): PlayEntryEntity {
-    return PlayEntryEntity(
-        conversationId = conversationId,
-        kind = "cell",
-        path = cell.path,
-        valueText = cell.value,
-        writer = writer,
-        reason = reason,
-        turnId = turnId,
-        locked = cell.locked,
-        retired = cell.retired,
-        roll = 0,
-        difficulty = 0,
-        modifier = 0,
-        success = false,
-        schemaVersion = StateBook.SCHEMA,
-        updatedAt = updatedAt,
-    )
-}
-
-private fun CheckWrite.toEntity(): PlayEntryEntity {
-    return PlayEntryEntity(
-        conversationId = conversationId,
-        kind = "check",
-        path = "",
-        valueText = check.changes,
-        writer = "",
-        reason = "",
-        turnId = turnId,
-        locked = false,
-        retired = false,
-        roll = check.roll,
-        difficulty = check.difficulty,
-        modifier = check.modifier,
-        success = check.success,
-        schemaVersion = StateBook.SCHEMA,
-        updatedAt = createdAt,
-        pendingPrompt = true,
-    )
 }

@@ -94,4 +94,7 @@ object BuiltInPlay {
     }
 
     fun key(path: String): StateKey? = keys.find { it.path == path }
+
+    /** 状态键的显示名：故事定义给了名字就用它，旧演示键仍用这里的固定名字。 */
+    fun label(key: StateKey): String = key.label.ifBlank { label(key.path) }
 }

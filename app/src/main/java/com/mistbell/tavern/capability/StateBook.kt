@@ -31,6 +31,8 @@ data class StateKey(
     val min: Long? = null,
     val max: Long? = null,
     val members: List<String> = emptyList(),
+    /** 故事定义里给玩家看的名字。空着就回落到旧内置表的固定名字。 */
+    val label: String = "",
 )
 
 /** 会话里这个键的当前值。作废或锁定之后，旧值留着，但不再接受写入。 */

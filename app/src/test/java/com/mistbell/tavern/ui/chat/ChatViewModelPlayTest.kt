@@ -4,6 +4,9 @@ import com.mistbell.tavern.capability.BuiltInPlay
 import com.mistbell.tavern.capability.SkillCheck
 import com.mistbell.tavern.capability.StateCell
 import com.mistbell.tavern.capability.StoredCheck
+import com.mistbell.tavern.capability.scene.BuiltInStories
+import com.mistbell.tavern.capability.scene.PlaySnapshot
+import com.mistbell.tavern.capability.scene.SceneState
 import com.mistbell.tavern.data.interop.CardJson
 import com.mistbell.tavern.data.interop.CharacterCard
 import com.mistbell.tavern.data.local.dao.BindingDao
@@ -86,6 +89,24 @@ class ChatViewModelPlayTest {
         memoryDaoOverride = null
         Dispatchers.resetMain()
     }
+
+    @Test
+    fun boundStoryShowsSceneNameAndStoryRows() =
+        runTest {
+            val story = BuiltInStories.rainyBookstore
+            val scene =
+                SceneState(
+                    binding = story.binding(),
+                    sceneId = BuiltInStories.SCENE_BOOKSTORE,
+                    sceneLabel = "雨夜书店",
+                    keys = story.keys,
+                )
+            val viewModel = viewModel(ScenePlayStore(scene))
+            viewModel.load(CHARACTER)
+
+            assertEquals("雨夜书店", viewModel.state.value.sceneLabel)
+            assertEquals("体力", viewModel.state.value.playRows.first().label)
+        }
 
     @Test
     fun secondPlayWhileTheFirstSettlementIsWaitingIsDropped() =
@@ -413,7 +434,9 @@ class ChatViewModelPlayTest {
 
         override suspend fun latestCheck(conversationId: Long): StoredCheck? = check
 
-        override suspend fun pendingCheck(conversationId: Long): StoredCheck? = check?.takeIf { it.pendingPrompt }
+        override suspend fun pendingChecks(conversationId: Long): List<StoredCheck> {
+            return listOfNotNull(check?.takeIf { it.pendingPrompt })
+        }
 
         override suspend fun saveCell(write: CellWrite) {
             saved.removeAll { it.path == write.cell.path }
@@ -424,9 +447,11 @@ class ChatViewModelPlayTest {
             check = write.check.copy(id = CHECK_ID, pendingPrompt = true)
         }
 
-        override suspend fun acknowledgePrompt(
+        override suspend fun acknowledgeNarration(
             conversationId: Long,
-            checkId: Long,
+            checkIds: List<Long>,
+            assistantMessageId: Long,
+            now: Long,
         ) = Unit
     }
 
@@ -442,18 +467,22 @@ class ChatViewModelPlayTest {
 
         override suspend fun latestCheck(conversationId: Long): StoredCheck? = check
 
-        override suspend fun pendingCheck(conversationId: Long): StoredCheck? = check?.takeIf { it.pendingPrompt }
+        override suspend fun pendingChecks(conversationId: Long): List<StoredCheck> {
+            return listOfNotNull(check?.takeIf { it.pendingPrompt })
+        }
 
         override suspend fun saveCell(write: CellWrite) = Unit
 
         override suspend fun saveCheck(write: CheckWrite) = Unit
 
-        override suspend fun acknowledgePrompt(
+        override suspend fun acknowledgeNarration(
             conversationId: Long,
-            checkId: Long,
+            checkIds: List<Long>,
+            assistantMessageId: Long,
+            now: Long,
         ) {
             val current = check
-            if (current != null && current.id <= checkId) check = current.copy(pendingPrompt = false)
+            if (current != null && current.id in checkIds) check = current.copy(pendingPrompt = false)
         }
     }
 
@@ -467,16 +496,43 @@ class ChatViewModelPlayTest {
 
         override suspend fun latestCheck(conversationId: Long): StoredCheck? = null
 
-        override suspend fun pendingCheck(conversationId: Long): StoredCheck? = null
+        override suspend fun pendingChecks(conversationId: Long): List<StoredCheck> = emptyList()
 
         override suspend fun saveCell(write: CellWrite) = Unit
 
         override suspend fun saveCheck(write: CheckWrite) = Unit
 
-        override suspend fun acknowledgePrompt(
+        override suspend fun acknowledgeNarration(
             conversationId: Long,
-            checkId: Long,
+            checkIds: List<Long>,
+            assistantMessageId: Long,
+            now: Long,
         ) = Unit
+    }
+
+    private class ScenePlayStore(
+        private val scene: SceneState,
+    ) : PlayStore {
+        override suspend fun <T> transact(block: suspend PlayStore.() -> T): T = block()
+
+        override suspend fun cells(conversationId: Long): List<StateCell> = emptyList()
+
+        override suspend fun latestCheck(conversationId: Long): StoredCheck? = null
+
+        override suspend fun pendingChecks(conversationId: Long): List<StoredCheck> = emptyList()
+
+        override suspend fun saveCell(write: CellWrite) = Unit
+
+        override suspend fun saveCheck(write: CheckWrite) = Unit
+
+        override suspend fun acknowledgeNarration(
+            conversationId: Long,
+            checkIds: List<Long>,
+            assistantMessageId: Long,
+            now: Long,
+        ) = Unit
+
+        override suspend fun read(conversationId: Long): PlaySnapshot = PlaySnapshot(scene = scene)
     }
 
     private class CharacterDaoStub(

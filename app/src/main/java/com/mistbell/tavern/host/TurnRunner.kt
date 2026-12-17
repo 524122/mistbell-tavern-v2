@@ -6,6 +6,7 @@ import com.mistbell.tavern.capability.MemoryPrompt
 import com.mistbell.tavern.capability.PlayPrompt
 import com.mistbell.tavern.capability.RecallLines
 import com.mistbell.tavern.capability.StoredCheck
+import com.mistbell.tavern.capability.playPromptOf
 import com.mistbell.tavern.core.Effect
 import com.mistbell.tavern.core.TurnEvent
 import com.mistbell.tavern.core.TurnMachine
@@ -90,7 +91,7 @@ class TurnRunner(
             // 它们以前写在 try 之前，异常直接穿过调用方——界面只捕获取消，应用当场崩。
             val provider = host.providers.firstEnabled() ?: error(NO_PROVIDER)
             val assembled = assemble(request, provider)
-            val started = Draft(request, provider, assembled.prompt, assembled.narratedCheck)
+            val started = Draft(request, provider, assembled.prompt, assembled.narratedChecks)
             draft = started
             drive(started, onPartial, onExtracted)
         } catch (error: CancellationException) {
@@ -196,7 +197,7 @@ class TurnRunner(
         client.stream(request).collect { chunk ->
             if (!chunk.done) {
                 draft.partial += chunk.content
-                onPartial(CheckNarration.preview(draft.partial, draft.narratedCheck))
+                onPartial(CheckNarration.preview(draft.partial, draft.narratedChecks))
                 draft.state = TurnMachine.reduce(draft.state, TurnEvent.Chunk(chunk.content)).state
             }
         }
@@ -211,7 +212,7 @@ class TurnRunner(
         // 没有正文就不落助手消息：首段到达前点停止，或者网络一上来就失败，
         // 存一条空回复只会让聊天里多一个空白气泡，账本也没有对应的回复可指。
         // 正常说完才把判定结果句算进正文；半截回复不补句，但占位符不能原样入库。
-        val narrated = draft.narratedCheck
+        val narrated = draft.narratedChecks
         val text =
             if (draft.streamCompleted) {
                 CheckNarration.settle(draft.partial, narrated)
@@ -257,9 +258,13 @@ class TurnRunner(
                 ledgerSaved = true
             }
             // 停下来的半截回复也会进这个函数，只为把已收到的文字留下。
-            // 判定要等这段回复已经落库、并且结果句真的在正文里，才算被叙述过。
-            if (assistantId != 0L && narrated != null && CheckNarration.narrated(text, narrated)) {
-                host.play.acknowledgePrompt(draft.request.conversationId, narrated.id)
+            // 每条判定要等这段回复已经落库、并且它自己的结果句真的在正文里，才算被叙述过。
+            // 确认挂在助手消息上：同一行动另一片回复叶没有这条确认，仍会重讲同一结果。
+            if (assistantId != 0L && narrated.isNotEmpty()) {
+                val acked = narrated.filter { check -> CheckNarration.narrated(text, check) }.map { it.id }
+                if (acked.isNotEmpty()) {
+                    host.play.acknowledgeNarration(draft.request.conversationId, acked, assistantId, clock())
+                }
             }
         }
         draft.assistantId = assistantId
@@ -344,34 +349,23 @@ class TurnRunner(
                     play = sheet.prompt,
                 ),
             )
-        return Assembled(prompt, sheet.narratedCheck)
+        return Assembled(prompt, sheet.narratedChecks)
     }
 
     /**
-     * 玩法开着时带上状态格和还没叙述的判定。
+     * 这一轮带上哪些场景、状态与待叙述判定。折叠一次，界面与提示词看同一份结果。
      *
-     * 聊天里已经没有重新打开的入口。结算之后、发消息之前关掉玩法的旧会话，
-     * 挂着的那一次仍要在下一轮讲完：只注入已经落下的结果，不补默认状态，也不再掷、不再扣。
-     * 没有待叙述判定时，关掉的会话仍交一份空的 [PlayPrompt]。
+     * 绑定了故事且场景可判定的会话：带场景名、故事定义的状态键与全部未叙述判定。
+     * 绑定存在但场景冲突或版本不可用时：不猜场景，只把已经落下的状态与判定按原样交出去。
+     * 旧会话玩法开着：仍按旧语义注入内置状态表，与没有故事绑定之前一致。
+     * 关掉玩法的旧会话挂着的待叙述判定：只注入已经落下的结果，不补默认状态，也不再掷、不再扣。
      */
     private suspend fun playOf(
         conversationId: Long,
         enabled: Boolean,
     ): PromptPlay {
-        val pending = host.play.pendingCheck(conversationId)
-        val prompt =
-            if (enabled) {
-                PlayPrompt(
-                    cells = host.play.cells(conversationId),
-                    check = pending,
-                    include = true,
-                )
-            } else if (pending != null) {
-                PlayPrompt(check = pending, include = true, includeState = false)
-            } else {
-                PlayPrompt()
-            }
-        return PromptPlay(prompt, pending?.takeIf { it.id > 0L })
+        val snapshot = host.play.read(conversationId)
+        return PromptPlay(playPromptOf(snapshot, enabled), snapshot.pendingChecks)
     }
 
     private fun client(provider: ProviderEntity): LlmClient {
@@ -382,19 +376,19 @@ class TurnRunner(
 
     private class PromptPlay(
         val prompt: PlayPrompt,
-        val narratedCheck: StoredCheck?,
+        val narratedChecks: List<StoredCheck>,
     )
 
     private class Assembled(
         val prompt: PromptAssembly,
-        val narratedCheck: StoredCheck?,
+        val narratedChecks: List<StoredCheck>,
     )
 
     private class Draft(
         val request: SendRequest,
         val provider: ProviderEntity,
         val assembly: PromptAssembly,
-        val narratedCheck: StoredCheck?,
+        val narratedChecks: List<StoredCheck>,
     ) {
         var state: TurnState = TurnState.Idle
         var partial: String = ""

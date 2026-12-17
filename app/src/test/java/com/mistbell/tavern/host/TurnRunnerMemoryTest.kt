@@ -27,6 +27,7 @@ import com.mistbell.tavern.data.play.CellWrite
 import com.mistbell.tavern.data.play.CheckWrite
 import com.mistbell.tavern.data.play.EmptyPlayStore
 import com.mistbell.tavern.data.play.PlayStore
+import com.mistbell.tavern.data.play.pendingCheck
 import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.LedgerRepository
@@ -806,8 +807,8 @@ class TurnRunnerMemoryTest {
             return synchronized(lock) { checks.lastOrNull() }
         }
 
-        override suspend fun pendingCheck(conversationId: Long): StoredCheck? {
-            return synchronized(lock) { checks.lastOrNull { it.pendingPrompt } }
+        override suspend fun pendingChecks(conversationId: Long): List<StoredCheck> {
+            return synchronized(lock) { checks.filter { it.pendingPrompt } }
         }
 
         var writes: Int = 0
@@ -820,14 +821,17 @@ class TurnRunnerMemoryTest {
             writes += 1
         }
 
-        override suspend fun acknowledgePrompt(
+        override suspend fun acknowledgeNarration(
             conversationId: Long,
-            checkId: Long,
+            checkIds: List<Long>,
+            assistantMessageId: Long,
+            now: Long,
         ) {
+            val targets = checkIds.toSet()
             synchronized(lock) {
                 for (index in checks.indices) {
                     val current = checks[index]
-                    if (current.id <= checkId && current.pendingPrompt) {
+                    if (current.id in targets && current.pendingPrompt) {
                         checks[index] = current.copy(pendingPrompt = false)
                     }
                 }
