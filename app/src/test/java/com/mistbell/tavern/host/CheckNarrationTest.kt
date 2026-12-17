@@ -163,18 +163,54 @@ class CheckNarrationTest {
         assertTrue(CheckNarration.narrated(settled, check()))
     }
 
+    @Test
+    fun twoChecksAreEachNarratedExactlyOnce() {
+        val first = check(id = 1L, changes = "体力 80 改为 75。")
+        val second = check(id = 2L, changes = "线索已记下。")
+        val text = "第一段" + SkillCheck.token(first) + "第二段" + SkillCheck.token(second)
+        val settled = CheckNarration.settle(text, listOf(first, second))
+
+        assertFalse(settled.contains("[[check:"))
+        assertEquals(1, Regex(Regex.escape(SkillCheck.prose(first))).findAll(settled).count())
+        assertEquals(1, Regex(Regex.escape(SkillCheck.prose(second))).findAll(settled).count())
+        assertTrue(CheckNarration.narrated(settled, first))
+        assertTrue(CheckNarration.narrated(settled, second))
+    }
+
+    @Test
+    fun missingSecondSentenceIsAppendedInOrderAndCountsAsNarrated() {
+        val first = check(id = 1L, changes = "体力 80 改为 75。")
+        val second = check(id = 2L, changes = "线索已记下。")
+        val settled = CheckNarration.settle("门开了。" + SkillCheck.token(first), listOf(first, second))
+
+        assertTrue(settled.endsWith(SkillCheck.prose(first) + "\n\n" + SkillCheck.prose(second)))
+        assertTrue(CheckNarration.narrated(settled, second))
+    }
+
+    @Test
+    fun previewWithTwoChecksLeavesUnfinishedPlaceholdersHidden() {
+        val first = check(id = 1L, changes = "体力 80 改为 75。")
+        val second = check(id = 2L, changes = "线索已记下。")
+        val preview = CheckNarration.preview("门开了。" + SkillCheck.token(first) + "[[check:2", listOf(first, second))
+
+        assertEquals("门开了。" + SkillCheck.prose(first), preview)
+    }
+
     private fun token(): String = SkillCheck.token(check())
 
     private fun sentence(): String = SkillCheck.prose(check())
 
-    private fun check(): StoredCheck =
+    private fun check(
+        id: Long = ID,
+        changes: String = CHANGES,
+    ): StoredCheck =
         StoredCheck(
             roll = ROLL,
             difficulty = BuiltInPlay.DIFFICULTY,
             modifier = MODIFIER,
             success = false,
-            changes = CHANGES,
-            id = ID,
+            changes = changes,
+            id = id,
             pendingPrompt = true,
         )
 

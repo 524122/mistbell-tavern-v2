@@ -20,4 +20,6 @@ object Migrations {
     val MIGRATION_6_7 = Migration6To7()
 
     val MIGRATION_7_8 = Migration7To8()
+
+    val MIGRATION_8_9 = Migration8To9()
 }

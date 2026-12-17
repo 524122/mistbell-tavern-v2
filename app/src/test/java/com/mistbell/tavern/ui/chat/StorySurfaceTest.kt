@@ -32,6 +32,23 @@ class StorySurfaceTest {
     }
 
     @Test
+    fun sceneLabelShowsTheBarWithoutInventingStats() {
+        val surface =
+            storySurface(
+                PlaySheet.rows(emptyList()),
+                checkPending = false,
+                notice = null,
+                sceneLabel = "雨夜书店",
+            )
+
+        assertTrue(surface.showConsequences)
+        assertEquals("雨夜书店", surface.sceneLabel)
+        assertEquals("", surface.summary)
+        assertFalse(surface.showSwitch)
+        assertFalse(surface.showProbe)
+    }
+
+    @Test
     fun pendingCheckStaysVisibleWithoutANewRoll() {
         val surface = storySurface(PlaySheet.rows(emptyList()), checkPending = true, notice = null)
 

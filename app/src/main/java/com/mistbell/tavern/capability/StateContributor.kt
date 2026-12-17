@@ -8,11 +8,12 @@ import com.mistbell.tavern.core.Slot
 import com.mistbell.tavern.data.prompt.PromptRoles
 
 /**
- * 把可见状态和这一轮待叙述的判定放进提示词。
+ * 把可见状态、当前场景和这一轮待叙述的判定放进提示词。
  *
- * 调用方用 [PlayPrompt.include] 决定这一轮交不交，也决定 [PlayPrompt.check] 还要不要讲。
- * 玩法开着但还没写过单元格时，可见键用默认值。
+ * 调用方用 [PlayPrompt.include] 决定这一轮交不交，也决定状态段还要不要交。
+ * 玩法开着但还没写过单元格时，可见键用默认值；故事会话用故事定义的键表与场景名。
  * 只给玩家看的键记一笔未注入，不进消息。模型看不到，也就没法把它写回去。
+ * 多个待叙述判定各自占一段，按路径顺序排列；正文里每个结果句由宿主保证只出现一次。
  */
 object StateContributor {
     private const val SOURCE = "玩法状态"
@@ -20,31 +21,39 @@ object StateContributor {
     private const val CHECK_KIND = "CHECK"
     private const val HIDDEN = "只给玩家看"
     private const val EMPTY = "（无）"
+    private const val SCENE_PREFIX = "当前场景："
 
     fun contribute(input: AssemblyInput): List<Contribution> {
         val play = input.play
         if (!play.include) return emptyList()
-        val state =
-            if (play.includeState) {
+        val state = stateOf(play)
+        val checks =
+            play.checks.mapIndexed { index, stored ->
+                Contribution(
+                    Slot.CHECK,
+                    index,
+                    Piece("判定", SOURCE, CHECK_KIND, checkText(stored), PromptRoles.SYSTEM),
+                )
+            }
+        return state + checks
+    }
+
+    private fun stateOf(play: PlayPrompt): List<Contribution> {
+        if (!play.includeState) return emptyList()
+        val text = visibleText(play.cells, play.keys, play.scene)
+        val visible =
+            if (text.isEmpty()) {
+                emptyList()
+            } else {
                 listOf(
                     Contribution(
                         Slot.STATE,
                         0,
-                        Piece("当前状态", SOURCE, STATE_KIND, visibleText(play.cells), PromptRoles.SYSTEM),
+                        Piece("当前状态", SOURCE, STATE_KIND, text, PromptRoles.SYSTEM),
                     ),
-                ) + hidden(play.cells)
-            } else {
-                emptyList()
-            }
-        val check =
-            play.check?.let { stored ->
-                Contribution(
-                    Slot.CHECK,
-                    0,
-                    Piece("判定", SOURCE, CHECK_KIND, checkText(stored), PromptRoles.SYSTEM),
                 )
             }
-        return state + listOfNotNull(check)
+        return visible + hidden(play.cells, play.keys)
     }
 
     /**
@@ -56,17 +65,27 @@ object StateContributor {
             "把这次结果讲进回复：在合适的位置原样写上 " + SkillCheck.token(stored) +
             "，宿主会把它换成上面这句结果。不要自己改写掷骰、调整和难度，也不要复述数值。"
 
-    private fun visibleText(cells: List<StateCell>): String {
+    private fun visibleText(
+        cells: List<StateCell>,
+        keys: List<StateKey>,
+        scene: String?,
+    ): String {
         val byPath = cells.associateBy { it.path }
-        return BuiltInPlay.keys
+        val lines = mutableListOf<String>()
+        if (!scene.isNullOrBlank()) lines += SCENE_PREFIX + scene
+        keys
             .filter { it.visibility == StateVisibility.MODEL }
             .filter { byPath[it.path]?.retired != true }
-            .joinToString("\n") { key -> line(key, byPath[key.path]?.value ?: key.defaultValue) }
+            .forEach { key -> lines += line(key, byPath[key.path]?.value ?: key.defaultValue) }
+        return lines.joinToString("\n")
     }
 
-    private fun hidden(cells: List<StateCell>): List<Contribution> {
+    private fun hidden(
+        cells: List<StateCell>,
+        keys: List<StateKey>,
+    ): List<Contribution> {
         val byPath = cells.associateBy { it.path }
-        return BuiltInPlay.keys
+        return keys
             .filter { it.visibility == StateVisibility.PLAYER }
             .filter { byPath[it.path]?.retired != true }
             .map { key ->
@@ -85,6 +104,6 @@ object StateContributor {
         value: String,
     ): String {
         val shown = if (value.isEmpty()) EMPTY else value
-        return BuiltInPlay.label(key.path) + " " + shown
+        return BuiltInPlay.label(key) + " " + shown
     }
 }

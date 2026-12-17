@@ -43,4 +43,6 @@ data class PlayEntryEntity(
     @ColumnInfo(name = "schema_version") val schemaVersion: Int,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "pending_prompt", defaultValue = "0") val pendingPrompt: Boolean = false,
+    /** 锚定的消息节点；空表示会话根，迁移上来的旧行都为空。 */
+    @ColumnInfo(name = "anchor_message_id") val anchorMessageId: Long? = null,
 )

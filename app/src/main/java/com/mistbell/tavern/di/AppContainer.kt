@@ -6,6 +6,7 @@ import com.mistbell.tavern.data.avatar.retainedPortraitKeys
 import com.mistbell.tavern.data.local.AppDatabase
 import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.CharacterRepository
+import com.mistbell.tavern.data.repository.ChatPlayPaths
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.LedgerRepository
 import com.mistbell.tavern.data.repository.MemoryRepository
@@ -67,7 +68,8 @@ class AppContainer(context: Context) {
     }
 
     val playRepository: PlayRepository by lazy {
-        PlayRepository(database.playDao(), RoomTransactionRunner(database))
+        val paths = ChatPlayPaths(database.conversationDao(), database.messageDao())
+        PlayRepository(database.playDao(), paths, RoomTransactionRunner(database))
     }
 
     val bindingRepository: BindingRepository by lazy { BindingRepository(database.bindingDao()) }

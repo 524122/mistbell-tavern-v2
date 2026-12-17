@@ -41,6 +41,8 @@ data class ChatUiState(
     val messages: List<MessageEntity> = emptyList(),
     val memories: List<MemoryFact> = emptyList(),
     val playRows: List<PlayRow> = emptyList(),
+    /** 当前路径解析出的场景名；没有绑定故事或场景冲突时为空，不猜也不补。 */
+    val sceneLabel: String? = null,
     val checkText: String? = null,
     val playEnabled: Boolean = false,
     val playNotice: String? = null,
@@ -302,15 +304,17 @@ class ChatViewModel(
     private suspend fun refreshMemories() {
         val memories = runner.host.memories.listVisible(conversationId)
         val conversation = runner.host.chat.conversation(conversationId)
-        val cells = runner.host.play.cells(conversationId)
-        val check = runner.host.play.latestCheck(conversationId)
+        val snapshot = runner.host.play.read(conversationId)
+        val pending = snapshot.pendingChecks
+        val check = if (pending.isNotEmpty()) pending.last() else snapshot.latestCheck
         _state.update {
             it.copy(
                 memories = memories,
                 playEnabled = conversation?.playEnabled == true,
-                playRows = PlaySheet.rows(cells),
+                sceneLabel = snapshot.scene.sceneLabel,
+                playRows = PlaySheet.rows(snapshot.cells, snapshot.scene.keys),
                 checkText = check?.let(PlayCopy::checkLine),
-                checkPending = check?.pendingPrompt == true,
+                checkPending = pending.isNotEmpty(),
             )
         }
     }
