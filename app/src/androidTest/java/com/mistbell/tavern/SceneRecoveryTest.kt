@@ -3,7 +3,6 @@ package com.mistbell.tavern
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mistbell.tavern.capability.StoredCheck
-import com.mistbell.tavern.capability.scene.BuiltInStories
 import com.mistbell.tavern.capability.scene.SceneTransitionResult
 import com.mistbell.tavern.capability.scene.SceneTransitionWrite
 import com.mistbell.tavern.data.local.AppDatabase
@@ -18,6 +17,8 @@ import com.mistbell.tavern.data.repository.ChatPlayPaths
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.PlayRepository
 import com.mistbell.tavern.data.repository.RoomTransactionRunner
+import com.mistbell.tavern.story.BuiltInStories
+import com.mistbell.tavern.story.RainyBookstoreStory
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -37,12 +38,12 @@ class SceneRecoveryTest {
             onDatabase { database ->
                 val chat = ChatRepository(database.conversationDao(), database.messageDao(), RoomTransactionRunner(database))
                 val paths = ChatPlayPaths(database.conversationDao(), database.messageDao())
-                val play = PlayRepository(database.playDao(), paths, RoomTransactionRunner(database))
+                val play = PlayRepository(database.playDao(), paths, RoomTransactionRunner(database), BuiltInStories)
                 val conversationId = seedConversation(database)
-                play.bindStory(conversationId, BuiltInStories.rainyBookstore.binding(), NOW)
+                play.bindStory(conversationId, RainyBookstoreStory.definition.binding(), NOW)
 
                 // 根上的已有状态：升级前留下的值，两条分支都该看得见。
-                play.saveCell(cellWrite(conversationId, BuiltInStories.KEY_VIGOR, "90"))
+                play.saveCell(cellWrite(conversationId, RainyBookstoreStory.KEY_VIGOR, "90"))
                 val first = chat.appendMessage(conversationId, MessageRole.USER, "你好", createdAt = 1)
                 val second = chat.appendMessage(conversationId, MessageRole.ASSISTANT, "要买书，还是躲雨？", createdAt = 2)
 
@@ -50,19 +51,19 @@ class SceneRecoveryTest {
                     play.transition(
                         SceneTransitionWrite(
                             conversationId = conversationId,
-                            toScene = BuiltInStories.SCENE_FOREST,
+                            toScene = RainyBookstoreStory.SCENE_FOREST,
                             now = NOW,
-                            expectedFrom = BuiltInStories.SCENE_BOOKSTORE,
+                            expectedFrom = RainyBookstoreStory.SCENE_BOOKSTORE,
                             actionId = "bookstore.enter_forest",
                         ),
                     )
                 assertTrue(moved is SceneTransitionResult.Applied)
                 val action = chat.appendMessage(conversationId, MessageRole.USER, "辨认足迹", createdAt = 3)
-                play.saveCell(cellWrite(conversationId, BuiltInStories.KEY_VIGOR, "70"))
+                play.saveCell(cellWrite(conversationId, RainyBookstoreStory.KEY_VIGOR, "70"))
                 play.saveCheck(checkWrite(conversationId))
 
                 assertEquals("森林岔路", play.scene(conversationId).sceneLabel)
-                assertEquals("70", play.cells(conversationId).first { it.path == BuiltInStories.KEY_VIGOR }.value)
+                assertEquals("70", play.cells(conversationId).first { it.path == RainyBookstoreStory.KEY_VIGOR }.value)
                 val pending = play.pendingChecks(conversationId)
                 assertEquals(1, pending.size)
 
@@ -71,18 +72,18 @@ class SceneRecoveryTest {
                 database.conversationDao().setLeaf(conversationId, branch, NOW)
                 val branchScene = play.scene(conversationId)
                 assertEquals("雨夜书店", branchScene.sceneLabel)
-                assertEquals("90", play.cells(conversationId).first { it.path == BuiltInStories.KEY_VIGOR }.value)
+                assertEquals("90", play.cells(conversationId).first { it.path == RainyBookstoreStory.KEY_VIGOR }.value)
                 assertTrue(play.pendingChecks(conversationId).isEmpty())
 
                 // 切回原分支：场景、扣减与待叙述判定一起回来。
                 database.conversationDao().setLeaf(conversationId, action, NOW)
                 assertEquals("森林岔路", play.scene(conversationId).sceneLabel)
-                assertEquals("70", play.cells(conversationId).first { it.path == BuiltInStories.KEY_VIGOR }.value)
+                assertEquals("70", play.cells(conversationId).first { it.path == RainyBookstoreStory.KEY_VIGOR }.value)
                 assertEquals(1, play.pendingChecks(conversationId).size)
 
                 // 模拟重启：重新构造仓库，从库里按路径重算。
                 val restartedPaths = ChatPlayPaths(database.conversationDao(), database.messageDao())
-                val restarted = PlayRepository(database.playDao(), restartedPaths, RoomTransactionRunner(database))
+                val restarted = PlayRepository(database.playDao(), restartedPaths, RoomTransactionRunner(database), BuiltInStories)
                 assertEquals("森林岔路", restarted.scene(conversationId).sceneLabel)
                 assertEquals(1, restarted.pendingChecks(conversationId).size)
 
@@ -100,7 +101,7 @@ class SceneRecoveryTest {
                 assertEquals("森林岔路", restarted.scene(conversationId).sceneLabel)
                 database.conversationDao().setLeaf(conversationId, first, NOW)
                 assertEquals("雨夜书店", restarted.scene(conversationId).sceneLabel)
-                assertEquals("90", restarted.cells(conversationId).first { it.path == BuiltInStories.KEY_VIGOR }.value)
+                assertEquals("90", restarted.cells(conversationId).first { it.path == RainyBookstoreStory.KEY_VIGOR }.value)
             }
         }
 
