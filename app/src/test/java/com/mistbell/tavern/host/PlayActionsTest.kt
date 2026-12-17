@@ -136,10 +136,12 @@ class PlayActionsTest {
             saved += write.cell
         }
 
-        override suspend fun saveCheck(write: CheckWrite) {
+        override suspend fun saveCheck(write: CheckWrite): Long {
             if (failCheck) error(CHECK_FAILED)
-            check = write.check.copy(id = nextId, pendingPrompt = true)
+            val id = nextId
+            check = write.check.copy(id = id, pendingPrompt = true)
             nextId += 1
+            return id
         }
 
         override suspend fun acknowledgeNarration(

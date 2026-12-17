@@ -30,6 +30,17 @@ data class CheckWrite(
     val anchorMessageId: Long? = null,
 )
 
+/** 行动结算留下的记录：actionId 与结果句按行动消息锚定，换文案也不影响旧记录回放。 */
+data class ActionWrite(
+    val conversationId: Long,
+    val actionId: String,
+    val label: String,
+    val settlementId: Long,
+    val sentence: String?,
+    val createdAt: Long,
+    val anchorMessageId: Long,
+)
+
 /**
  * 玩法状态的读写口。
  *
@@ -55,7 +66,8 @@ interface PlayStore {
 
     suspend fun saveCell(write: CellWrite)
 
-    suspend fun saveCheck(write: CheckWrite)
+    /** 写入一次判定并返回分配到的行 id。 */
+    suspend fun saveCheck(write: CheckWrite): Long
 
     /**
      * 把 [checkIds] 标记为在助手消息 [assistantMessageId] 里叙述过了。
@@ -109,7 +121,7 @@ object EmptyPlayStore : PlayStore {
 
     override suspend fun saveCell(write: CellWrite) = Unit
 
-    override suspend fun saveCheck(write: CheckWrite) = Unit
+    override suspend fun saveCheck(write: CheckWrite): Long = 0L
 
     override suspend fun acknowledgeNarration(
         conversationId: Long,

@@ -1,5 +1,6 @@
 package com.mistbell.tavern.data.repository
 
+import com.mistbell.tavern.capability.BuiltInPlay
 import com.mistbell.tavern.capability.StateBook
 import com.mistbell.tavern.capability.StoredCheck
 import com.mistbell.tavern.capability.scene.FoldedPlay
@@ -40,7 +41,7 @@ internal sealed class TransitionPlan {
     ) : TransitionPlan()
 }
 
-/** 旧行锚点为空，表示会话根；新行锚定在消息节点上。 */
+/** 旧行锚点为空，表示会话根；新行锚定在消息节点上。行动记录不参与折叠。 */
 internal fun PlayEntryEntity.toPlayEvent(): PlayLogEvent? {
     return when (kind) {
         KIND_CELL -> PlayLogEvent(id, PlayEventKind.CELL, anchorMessageId, path, valueText, locked, retired)
@@ -49,7 +50,17 @@ internal fun PlayEntryEntity.toPlayEvent(): PlayLogEvent? {
                 id = id,
                 kind = PlayEventKind.CHECK,
                 anchorMessageId = anchorMessageId,
-                check = StoredCheck(roll, difficulty, modifier, success, valueText, id, pendingPrompt),
+                check =
+                    StoredCheck(
+                        roll = roll,
+                        difficulty = difficulty,
+                        modifier = modifier,
+                        success = success,
+                        changes = valueText,
+                        id = id,
+                        pendingPrompt = pendingPrompt,
+                        name = reason.ifBlank { BuiltInPlay.CHECK_NAME },
+                    ),
             )
         KIND_ACK -> PlayLogEvent(id, PlayEventKind.NARRATED, anchorMessageId, path = path)
         KIND_SCENE -> PlayLogEvent(id, PlayEventKind.SCENE, anchorMessageId, path = path, value = valueText)
@@ -86,7 +97,7 @@ internal fun CheckWrite.toPlayEntry(anchor: Long?): PlayEntryEntity {
         path = "",
         valueText = check.changes,
         writer = "",
-        reason = "",
+        reason = check.name,
         turnId = turnId,
         locked = false,
         retired = false,

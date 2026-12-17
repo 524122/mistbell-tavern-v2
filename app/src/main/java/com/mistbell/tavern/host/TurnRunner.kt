@@ -38,7 +38,35 @@ data class SendRequest(
     val characterId: Long,
     val card: CharacterCard,
     val text: String,
+    /** 非空时表示这是已落库行动消息的后续叙述：不追加用户消息，也不重跑结算。 */
+    val actionMessageId: Long? = null,
 )
+
+/** 行动叙述请求。行动消息已经在库里并位于活跃叶末尾。 */
+data class NarrateRequest(
+    val conversationId: Long,
+    val characterId: Long,
+    val card: CharacterCard,
+    val actionMessageId: Long,
+)
+
+/** 已经结算并落库的行动只补一次叙述：不追加用户消息、不重掷、不重复扣费。 */
+suspend fun TurnRunner.narrate(
+    request: NarrateRequest,
+    onExtracted: suspend () -> Unit = {},
+    onPartial: (String) -> Unit,
+): SendOutcome =
+    send(
+        SendRequest(
+            conversationId = request.conversationId,
+            characterId = request.characterId,
+            card = request.card,
+            text = "",
+            actionMessageId = request.actionMessageId,
+        ),
+        onExtracted,
+        onPartial,
+    )
 
 /** 一轮的结果。出错时 trace 为空，界面保留上一次的溯源。 */
 data class SendOutcome(
@@ -84,14 +112,15 @@ class TurnRunner(
         onExtracted: suspend () -> Unit = {},
         onPartial: (String) -> Unit,
     ): SendOutcome {
+        val existingUserId = request.actionMessageId ?: 0L
         var draft: Draft? = null
         var failure: Throwable? = null
         try {
             // 选提供商和装配提示词自己也会失败：一个都没配、或者库读不出来。
             // 它们以前写在 try 之前，异常直接穿过调用方——界面只捕获取消，应用当场崩。
             val provider = host.providers.firstEnabled() ?: error(NO_PROVIDER)
-            val assembled = assemble(request, provider)
-            val started = Draft(request, provider, assembled.prompt, assembled.narratedChecks)
+            val assembled = assemble(request, provider, existingUserId)
+            val started = Draft(request, provider, assembled.prompt, assembled.narratedChecks, existingUserId)
             draft = started
             drive(started, onPartial, onExtracted)
         } catch (error: CancellationException) {
@@ -99,9 +128,7 @@ class TurnRunner(
             // 恢复再失败更不能换掉取消：取消是这一轮的主因。
             // 用户消息还没落库时，界面要把草稿还回去，所以把落库与否带在取消上。
             val current = draft
-            val stopped =
-                error as? SendStopped
-                    ?: SendStopped(userSaved = current != null && current.userId != 0L, cause = error)
+            val stopped = TurnRecovery.stopped(error, current != null && current.userId != 0L)
             TurnRecovery.keepCancellation(stopped) {
                 current?.let { saveSettled(it, onExtracted) }
             }
@@ -174,13 +201,15 @@ class TurnRunner(
     ) {
         when (effect) {
             Effect.PERSIST_USER ->
-                draft.userId =
-                    host.chat.appendMessage(
-                        conversationId = draft.request.conversationId,
-                        role = MessageRole.USER,
-                        content = draft.request.text,
-                        createdAt = clock(),
-                    )
+                if (draft.userId == 0L) {
+                    draft.userId =
+                        host.chat.appendMessage(
+                            conversationId = draft.request.conversationId,
+                            role = MessageRole.USER,
+                            content = draft.request.text,
+                            createdAt = clock(),
+                        )
+                }
             Effect.CALL_MODEL -> stream(draft, client(draft.provider), onPartial)
             Effect.PERSIST_ASSISTANT -> saveSettled(draft, onExtracted)
             Effect.PERSIST_LEDGER -> saveSettled(draft, onExtracted)
@@ -301,8 +330,13 @@ class TurnRunner(
     private suspend fun assemble(
         request: SendRequest,
         provider: ProviderEntity,
+        existingUserId: Long = 0L,
     ): Assembled {
-        val history = host.chat.listActivePath(request.conversationId)
+        val active = host.chat.listActivePath(request.conversationId)
+        val last = active.lastOrNull()
+        if (existingUserId != 0L && last?.id != existingUserId) error(ACTION_MOVED)
+        val history = if (existingUserId != 0L) active.dropLast(1) else active
+        val input = if (existingUserId != 0L) last?.content.orEmpty() else request.text
         val conversation = host.chat.conversation(request.conversationId)
         val enabled = MemorySwitch.on(conversation?.memoryEnabled)
         val stored = if (enabled) host.memories.listAll(request.conversationId) else emptyList()
@@ -315,7 +349,7 @@ class TurnRunner(
                 PromptRequest(
                     card = request.card,
                     history = history,
-                    userInput = request.text,
+                    userInput = input,
                     macros = MacroContext.of(request.card, host.settings.getUserName()),
                     worldBook = book,
                     contextTokens = provider.contextTokens,
@@ -389,10 +423,11 @@ class TurnRunner(
         val provider: ProviderEntity,
         val assembly: PromptAssembly,
         val narratedChecks: List<StoredCheck>,
+        initialUserId: Long = 0L,
     ) {
         var state: TurnState = TurnState.Idle
         var partial: String = ""
-        var userId: Long = 0
+        var userId: Long = initialUserId
         var assistantId: Long = 0
         var ledgerSaved: Boolean = false
         var enqueued: Boolean = false
@@ -411,5 +446,6 @@ class TurnRunner(
         const val UNKNOWN = "原因不明"
         const val NO_KEY = "这个提供商还没有填 API key。"
         const val DONE = "done"
+        const val ACTION_MOVED = "这个行动已经不在当前分支的末尾，已刷新。"
     }
 }

@@ -12,6 +12,7 @@ import com.mistbell.tavern.data.repository.LedgerRepository
 import com.mistbell.tavern.data.repository.MemoryRepository
 import com.mistbell.tavern.data.repository.PlayRepository
 import com.mistbell.tavern.data.repository.ProviderRepository
+import com.mistbell.tavern.data.repository.RoomActionRecorder
 import com.mistbell.tavern.data.repository.RoomTransactionRunner
 import com.mistbell.tavern.data.repository.SettingsRepository
 import com.mistbell.tavern.data.repository.WorldBookRepository
@@ -93,6 +94,7 @@ class AppContainer(context: Context) {
                 ledgers = ledgerRepository,
                 httpClient = httpClient,
                 play = playRepository,
+                actionLog = RoomActionRecorder(database.playDao()),
                 transactions = RoomTransactionRunner(database),
             ),
             appScope,

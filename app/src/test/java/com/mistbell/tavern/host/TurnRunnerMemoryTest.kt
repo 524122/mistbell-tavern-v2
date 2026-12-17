@@ -817,8 +817,9 @@ class TurnRunnerMemoryTest {
             writes += 1
         }
 
-        override suspend fun saveCheck(write: CheckWrite) {
+        override suspend fun saveCheck(write: CheckWrite): Long {
             writes += 1
+            return 0L
         }
 
         override suspend fun acknowledgeNarration(

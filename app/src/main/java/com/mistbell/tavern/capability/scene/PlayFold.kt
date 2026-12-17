@@ -38,12 +38,19 @@ data class SceneState(
     val keys: List<StateKey> = BuiltInPlay.keys,
 )
 
-/** 一次读取的结果：界面、提示词与叙述确认看同一份折叠，不在各自那里重算。 */
+/**
+ * 一次读取的结果：界面、提示词、行动解析与叙述确认看同一份折叠，不在各自那里重算。
+ *
+ * definition 只在绑定命中本机定义时给出；activeLeafId 与 revision 参与行动令牌的过期校验。
+ */
 data class PlaySnapshot(
     val scene: SceneState = SceneState(),
     val cells: List<StateCell> = emptyList(),
     val latestCheck: StoredCheck? = null,
     val pendingChecks: List<StoredCheck> = emptyList(),
+    val definition: StoryDefinition? = null,
+    val activeLeafId: Long? = null,
+    val revision: Long = 0L,
 )
 
 /** 折叠结果。仓库在外面套上绑定与键表，变成 [PlaySnapshot]。 */
@@ -54,6 +61,8 @@ data class FoldedPlay(
     val cells: List<StateCell> = emptyList(),
     val latestCheck: StoredCheck? = null,
     val pendingChecks: List<StoredCheck> = emptyList(),
+    /** 活跃路径上实际应用了多少条事件；任一事件变化都会让它变化。 */
+    val revision: Long = 0L,
 )
 
 /**
@@ -74,8 +83,9 @@ object PlayFold {
         activePath: List<Long>,
     ): FoldedPlay {
         val state = FoldState(definition)
-        ordered(events, activePath).forEach(state::apply)
-        return state.resolve()
+        val ordered = ordered(events, activePath)
+        ordered.forEach(state::apply)
+        return state.resolve(ordered.size.toLong())
     }
 
     private fun ordered(
@@ -124,7 +134,7 @@ private class FoldState(
         }
     }
 
-    fun resolve(): FoldedPlay {
+    fun resolve(revision: Long): FoldedPlay {
         if (definition != null && conflict == null && definition.scene(scene.orEmpty()) == null) {
             conflict = PlayFold.CONFLICT_SCENE
         }
@@ -133,7 +143,7 @@ private class FoldState(
         val latest = checks.lastOrNull()?.let { it.copy(pendingPrompt = it.id in pendingIds) }
         val pending = checks.filter { it.id in pendingIds }.map { it.copy(pendingPrompt = true) }
         val sceneId = if (label != null) scene else null
-        return FoldedPlay(sceneId, label, conflict, cells.values.toList(), latest, pending)
+        return FoldedPlay(sceneId, label, conflict, cells.values.toList(), latest, pending, revision)
     }
 
     private fun initialConflict(): String? {
