@@ -29,6 +29,10 @@ class SettingsRepositoryTest {
         override suspend fun deleteByKey(key: String) {
             state.value = state.value - key
         }
+
+        override suspend fun listAll(): List<SettingEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.mistbell.tavern.di.AppContainer
 import com.mistbell.tavern.ui.character.CharacterEditScreen
 import com.mistbell.tavern.ui.character.CharacterListScreen
 import com.mistbell.tavern.ui.chat.ChatScreen
+import com.mistbell.tavern.ui.settings.BackupScreen
 import com.mistbell.tavern.ui.settings.ProviderSettingsScreen
 
 /**
@@ -51,6 +52,13 @@ fun MistbellApp(container: AppContainer) {
         }
         composable(Routes.SETTINGS) {
             ProviderSettingsScreen(
+                container = container,
+                onBack = { navController.popBackStack() },
+                onOpenBackup = { navController.navigate(Routes.BACKUP) },
+            )
+        }
+        composable(Routes.BACKUP) {
+            BackupScreen(
                 container = container,
                 onBack = { navController.popBackStack() },
             )

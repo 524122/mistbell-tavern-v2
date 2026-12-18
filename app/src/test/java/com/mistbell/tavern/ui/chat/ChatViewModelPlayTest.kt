@@ -833,6 +833,11 @@ class ChatViewModelPlayTest {
         ) = Unit
 
         override suspend fun deleteById(id: Long) = Unit
+
+        override suspend fun updateParent(
+            id: Long,
+            parentId: Long?,
+        ) = error("unused")
     }
 
     private class ProviderDaoStub(
@@ -875,6 +880,10 @@ class ChatViewModelPlayTest {
         override suspend fun upsert(entity: SettingEntity) = Unit
 
         override suspend fun deleteByKey(key: String) = Unit
+
+        override suspend fun listAll(): List<SettingEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private class WorldBookDaoStub : WorldBookDao {
@@ -885,6 +894,10 @@ class ChatViewModelPlayTest {
         override suspend fun upsert(entity: WorldBookEntity): Long = entity.id
 
         override suspend fun deleteByCharacter(characterId: Long) = Unit
+
+        override suspend fun listAll(): List<WorldBookEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private class BindingDaoStub : BindingDao {
@@ -894,6 +907,8 @@ class ChatViewModelPlayTest {
             conversationId: Long,
             kind: String,
         ): BindingEntity? = null
+
+        override suspend fun listAll(): List<BindingEntity> = error("unused")
     }
 
     private class LedgerDaoStub : LedgerDao {
@@ -903,6 +918,8 @@ class ChatViewModelPlayTest {
             conversationId: Long,
             phase: String,
         ): LedgerEntity? = null
+
+        override suspend fun listAll(): List<LedgerEntity> = error("unused")
     }
 
     private class MemoryDaoStub(

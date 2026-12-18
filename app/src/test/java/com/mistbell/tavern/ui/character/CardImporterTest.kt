@@ -545,6 +545,10 @@ class CardImporterTest {
             rows.clear()
             rows.addAll(saved)
         }
+
+        override suspend fun listAll(): List<WorldBookEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     /**

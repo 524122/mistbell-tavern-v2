@@ -148,6 +148,10 @@ class StoryLauncherTest {
         override suspend fun deleteByKey(key: String) {
             values.remove(key)
         }
+
+        override suspend fun listAll(): List<SettingEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private class FakeCharacters : CharacterDao {
@@ -242,5 +246,10 @@ class StoryLauncherTest {
         ) = Unit
 
         override suspend fun deleteById(id: Long) = Unit
+
+        override suspend fun updateParent(
+            id: Long,
+            parentId: Long?,
+        ) = error("unused")
     }
 }
