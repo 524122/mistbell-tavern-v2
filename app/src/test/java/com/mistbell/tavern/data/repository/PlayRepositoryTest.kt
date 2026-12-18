@@ -3,6 +3,10 @@ package com.mistbell.tavern.data.repository
 import com.mistbell.tavern.capability.BuiltInPlay
 import com.mistbell.tavern.capability.StateCell
 import com.mistbell.tavern.capability.StoredCheck
+import com.mistbell.tavern.capability.scene.ActionDecision
+import com.mistbell.tavern.capability.scene.ActionResolver
+import com.mistbell.tavern.capability.scene.OfferToken
+import com.mistbell.tavern.capability.scene.PlayFold
 import com.mistbell.tavern.capability.scene.SceneTransitionResult
 import com.mistbell.tavern.capability.scene.SceneTransitionWrite
 import com.mistbell.tavern.capability.scene.StoryBinding
@@ -46,6 +50,10 @@ class PlayRepositoryTest {
             assertEquals("雨夜书店", bound.sceneLabel)
             assertNull(bound.conflict)
             assertEquals(story.keys, bound.keys)
+            assertEquals(
+                listOf(RainyBookstoreStory.ACTION_LOOK_LEDGER, RainyBookstoreStory.ACTION_ENTER_FOREST),
+                ActionResolver.offers(repository.read(CONVERSATION)).map { it.actionId },
+            )
             assertNull(ordinary.binding)
             assertNull(ordinary.sceneId)
             assertNull(ordinary.sceneLabel)
@@ -64,6 +72,46 @@ class PlayRepositoryTest {
             assertNotNull(conflict.conflict)
             assertNull(conflict.sceneId)
             assertNull(conflict.sceneLabel)
+            dao.insert(entry(kind = "cell", path = BuiltInPlay.VIGOR, value = "65", anchor = null))
+            val withCell = PlayRepository(dao, paths, ImmediateTransactions, StoryCatalog { null }).scene(CONVERSATION)
+            assertEquals(listOf(BuiltInPlay.VIGOR), withCell.keys.map { it.path })
+        }
+
+    @Test
+    fun brokenPathDoesNotOfferTheInitialScene() =
+        runTest {
+            repository.bindStory(CONVERSATION, story.binding(), NOW)
+            paths.path = null
+
+            val snapshot = repository.read(CONVERSATION)
+            val moved =
+                repository.transition(
+                    SceneTransitionWrite(
+                        conversationId = CONVERSATION,
+                        toScene = RainyBookstoreStory.SCENE_FOREST,
+                        anchorMessageId = 1,
+                        now = NOW,
+                    ),
+                )
+
+            val forged =
+                OfferToken(
+                    story.id,
+                    story.version,
+                    RainyBookstoreStory.SCENE_BOOKSTORE,
+                    99L,
+                    snapshot.revision,
+                )
+
+            assertEquals(PlayFold.CONFLICT_PATH, snapshot.scene.conflict)
+            assertNull(snapshot.scene.sceneId)
+            val look = ActionResolver.decide(snapshot, RainyBookstoreStory.ACTION_LOOK_LEDGER, forged)
+            val enter = ActionResolver.decide(snapshot, RainyBookstoreStory.ACTION_ENTER_FOREST, forged)
+
+            assertTrue(ActionResolver.offers(snapshot).isEmpty())
+            assertTrue(look is ActionDecision.Rejected)
+            assertTrue(enter is ActionDecision.Rejected)
+            assertTrue(moved is SceneTransitionResult.Rejected)
         }
 
     @Test
@@ -71,6 +119,10 @@ class PlayRepositoryTest {
         runTest {
             repository.bindStory(CONVERSATION, story.binding(), NOW)
             paths.path = listOf(1, 2)
+            assertEquals(
+                listOf(RainyBookstoreStory.ACTION_LOOK_LEDGER, RainyBookstoreStory.ACTION_ENTER_FOREST),
+                ActionResolver.offers(repository.read(CONVERSATION)).map { it.actionId },
+            )
 
             val moved =
                 repository.transition(
@@ -303,11 +355,11 @@ class PlayRepositoryTest {
     }
 
     private class FakePaths : PlayPathSource {
-        var path: List<Long> = emptyList()
+        var path: List<Long>? = emptyList()
 
-        override suspend fun activePathIds(conversationId: Long): List<Long> = path
+        override suspend fun activePathIds(conversationId: Long): List<Long>? = path
 
-        override suspend fun activeLeafId(conversationId: Long): Long? = path.lastOrNull()
+        override suspend fun activeLeafId(conversationId: Long): Long? = path?.lastOrNull()
     }
 
     private companion object {

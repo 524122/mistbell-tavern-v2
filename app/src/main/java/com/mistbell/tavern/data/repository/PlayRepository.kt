@@ -40,7 +40,12 @@ class PlayRepository(
         val definition = stored?.let(stories::find)
         val events = rows.mapNotNull { it.toPlayEvent() }
         val path = paths.activePathIds(conversationId)
-        val folded = PlayFold.fold(definition, events, path)
+        val folded =
+            if (path == null) {
+                PlayFold.foldRootOnly(events)
+            } else {
+                PlayFold.fold(definition, events, path)
+            }
         return PlaySnapshot(
             scene = sceneOf(stored, definition, folded),
             cells = folded.cells,
@@ -108,6 +113,9 @@ class PlayRepository(
             val stored = dao.storyBinding(write.conversationId)?.toBinding()
             val definition = stored?.let(stories::find)
             val path = paths.activePathIds(write.conversationId)
+            if (path == null) {
+                return@transactions SceneTransitionResult.Rejected(PlayFold.CONFLICT_PATH)
+            }
             val folded =
                 definition?.let { story ->
                     PlayFold.fold(story, dao.list(write.conversationId).mapNotNull { it.toPlayEvent() }, path)

@@ -1,6 +1,6 @@
 package com.mistbell.tavern.data.repository
 
-import com.mistbell.tavern.data.chat.ActivePath
+import com.mistbell.tavern.data.chat.PlayPath
 import com.mistbell.tavern.data.local.dao.ConversationDao
 import com.mistbell.tavern.data.local.dao.MessageDao
 
@@ -13,10 +13,10 @@ class ChatPlayPaths(
     private val conversations: ConversationDao,
     private val messageDao: MessageDao,
 ) : PlayPathSource {
-    override suspend fun activePathIds(conversationId: Long): List<Long> {
+    override suspend fun activePathIds(conversationId: Long): List<Long>? {
         val messages = messageDao.listByConversation(conversationId)
         val leaf = conversations.getById(conversationId)?.activeLeafMessageId
-        return ActivePath.of(messages, leaf).map { it.id }
+        return PlayPath.ids(messages, leaf)
     }
 
     override suspend fun activeLeafId(conversationId: Long): Long? {

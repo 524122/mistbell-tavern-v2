@@ -76,6 +76,19 @@ object PlayFold {
     const val CONFLICT_UNKNOWN = "场景转换到了未定义的场景"
     const val CONFLICT_CHAIN = "场景转换的起点接不上"
     const val CONFLICT_SCENE = "当前场景不在故事定义里"
+    const val CONFLICT_PATH = "当前路径无法确定"
+
+    /**
+     * 路径损坏时不从初始场景开工，也不吃挂在消息上的事件。
+     * 只留下锚在会话根上的状态和判定，并标成冲突，规则行动因此发不出来。
+     */
+    fun foldRootOnly(events: List<PlayLogEvent>): FoldedPlay {
+        val roots = events.filter { it.anchorMessageId == null && it.kind != PlayEventKind.SCENE }
+        val state = FoldState(null)
+        roots.forEach(state::apply)
+        val folded = state.resolve(roots.size.toLong())
+        return folded.copy(sceneId = null, sceneLabel = null, conflict = CONFLICT_PATH)
+    }
 
     fun fold(
         definition: StoryDefinition?,
