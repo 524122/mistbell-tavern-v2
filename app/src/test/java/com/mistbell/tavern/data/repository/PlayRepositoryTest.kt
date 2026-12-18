@@ -134,6 +134,38 @@ class PlayRepositoryTest {
         }
 
     @Test
+    fun transitionRejectsAHistoricalAncestorEvenWhenItIsOnThePath() =
+        runTest {
+            repository.bindStory(CONVERSATION, story.binding(), NOW)
+            paths.path = listOf(1, 2)
+            val ancestor =
+                repository.transition(
+                    SceneTransitionWrite(
+                        conversationId = CONVERSATION,
+                        toScene = RainyBookstoreStory.SCENE_FOREST,
+                        now = NOW,
+                        anchorMessageId = 1,
+                    ),
+                )
+
+            assertTrue(ancestor is SceneTransitionResult.Rejected)
+            assertEquals("雨夜书店", repository.scene(CONVERSATION).sceneLabel)
+
+            val leaf =
+                repository.transition(
+                    SceneTransitionWrite(
+                        conversationId = CONVERSATION,
+                        toScene = RainyBookstoreStory.SCENE_FOREST,
+                        now = NOW,
+                        anchorMessageId = 2,
+                    ),
+                )
+
+            assertTrue(leaf is SceneTransitionResult.Applied)
+            assertEquals("森林岔路", repository.scene(CONVERSATION).sceneLabel)
+        }
+
+    @Test
     fun brokenTransitionChainFailsClosedButChatStateRemainsReadable() =
         runTest {
             repository.bindStory(CONVERSATION, story.binding(), NOW)
