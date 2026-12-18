@@ -146,6 +146,28 @@ class BackupRepositoryTest {
         }
 
     @Test
+    fun ackStillPointsToItsCheckWhenTheAckComesFirst() =
+        runTest {
+            val payload = samplePayload()
+            val ack = payload.playEntries.single { it.kind == "ack" }
+            // 把确认行挪到判定前面：恢复不能靠「确认行写在判定之后」这个假设。
+            val reordered =
+                payload.copy(
+                    playEntries = listOf(ack) + payload.playEntries.filter { it.kind != "ack" },
+                )
+            val bytes = BackupArchive.write(reordered, emptyMap(), 0L, "test")
+            val archive = BackupArchive.read(bytes) as BackupReadResult.Ok
+
+            val target = FakeBackupData()
+            repository(target, AvatarStore(File(folder.root, "target6")))
+                .restore(archive.archive, RestoreMode.MERGE)
+
+            val check = target.playEntries.single { it.kind == "check" && it.path == "store.shelf" }
+            val restoredAck = target.playEntries.single { it.kind == "ack" }
+            assertEquals(check.id.toString(), restoredAck.path)
+        }
+
+    @Test
     fun backupCarriesNoProviderConfiguration() =
         runTest {
             val source = sampleData()

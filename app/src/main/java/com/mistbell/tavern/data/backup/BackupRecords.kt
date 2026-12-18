@@ -51,6 +51,10 @@ internal suspend fun BackupWriter.insertMemories(
  * - turn_id 只在它确实是消息 id 时才重映射：规则结算与行动记录写的是消息 id，
  *   玩家写入与场景转换写的是时间戳，判定写的是随机种子。
  *   一律当消息 id 处理，时间戳与种子会被抹成 0。
+ *
+ * 分两趟写：先写判定与状态，拿到判定的新 id，再写确认行。
+ * 这样确认行不管排在判定前还是后，都能找到该指向的判定，
+ * 不靠「源库里确认行一定写在判定之后」这个假设。
  */
 internal suspend fun BackupWriter.insertPlayEntries(
     source: List<BackupPlayEntry>,
@@ -60,23 +64,42 @@ internal suspend fun BackupWriter.insertPlayEntries(
 ) {
     val checkIds = mutableMapOf<Long, Long>()
     for (entry in source) {
-        val conversationId = conversationIds[entry.conversationId]
-        // 确认行指向的判定不在备份里时，path 为 null，这条确认就不写。
-        val path = ackPath(entry, checkIds)
-        if (conversationId != null && path != null) {
-            val id =
-                insertPlayEntry(
-                    playEntity(
-                        entry = entry,
-                        conversationId = conversationId,
-                        path = path,
-                        turnId = remapTurnId(entry.turnId, messageIds, sourceMessageIds),
-                        anchorMessageId = entry.anchorMessageId?.let { messageIds[it] },
-                    ),
-                )
-            if (entry.kind == KIND_CHECK) checkIds[entry.id] = id
+        if (entry.kind == KIND_ACK) continue
+        val id = writePlayEntry(entry, conversationIds, messageIds, sourceMessageIds, entry.path)
+        if (id != null && entry.kind == KIND_CHECK) checkIds[entry.id] = id
+    }
+    for (entry in source) {
+        if (entry.kind != KIND_ACK) continue
+        val checkId = entry.path.toLongOrNull()
+        val restored = checkId?.let { checkIds[it] }
+        if (restored != null) {
+            writePlayEntry(entry, conversationIds, messageIds, sourceMessageIds, restored.toString())
         }
     }
+}
+
+/**
+ * 写一行玩法记录。会话不在备份里就不写，返回 null。
+ *
+ * [path] 由调用方给：普通行用它自己的路径，确认行给恢复后的判定 id。
+ */
+private suspend fun BackupWriter.writePlayEntry(
+    entry: BackupPlayEntry,
+    conversationIds: Map<Long, Long>,
+    messageIds: Map<Long, Long>,
+    sourceMessageIds: Set<Long>,
+    path: String,
+): Long? {
+    val conversationId = conversationIds[entry.conversationId] ?: return null
+    return insertPlayEntry(
+        playEntity(
+            entry = entry,
+            conversationId = conversationId,
+            path = path,
+            turnId = remapTurnId(entry.turnId, messageIds, sourceMessageIds),
+            anchorMessageId = entry.anchorMessageId?.let { messageIds[it] },
+        ),
+    )
 }
 
 /** 玩法记录写回时的那一行。 */
@@ -106,22 +129,6 @@ private fun playEntity(
         pendingPrompt = entry.pendingPrompt,
         anchorMessageId = anchorMessageId,
     )
-
-/**
- * 确认行的 path 存的是判定的 id。
- *
- * 判定行插进去换了新 id，这条路径要跟着换。
- * 判定不在备份里就返回 null：指向一个不存在的判定没有意义，
- * 写进去只会让折叠时找不到要确认的东西。
- */
-private fun ackPath(
-    entry: BackupPlayEntry,
-    checkIds: Map<Long, Long>,
-): String? {
-    if (entry.kind != KIND_ACK) return entry.path
-    val checkId = entry.path.toLongOrNull()
-    return if (checkId == null) null else checkIds[checkId]?.toString()
-}
 
 /**
  * turn_id 只在它确实是消息 id 时才重映射。

@@ -34,12 +34,14 @@
 | 项 | 命令 | 结果 |
 |---|---|---|
 | 全量质量门 | `.\gradlew.bat checkAll` | BUILD SUCCESSFUL（`assembleDebug` + `testDebugUnitTest` + `detekt` + `ktlintCheck` + `licenseGuard` 全过；`generateLicenseReport` 与配置缓存不兼容，配置缓存条目按预期丢弃） |
-| 备份相关单测 | `.\gradlew.bat :app:testDebugUnitTest --tests "com.mistbell.tavern.data.backup.*"` | 21 例全过：`BackupArchiveTest` 8、`BackupRepositoryTest` 5、`BackupRestoreFidelityTest` 8 |
+| 备份相关单测 | `.\gradlew.bat :app:testDebugUnitTest --tests "com.mistbell.tavern.data.backup.*"` | 22 例全过：`BackupArchiveTest` 8、`BackupRepositoryTest` 6、`BackupRestoreFidelityTest` 8 |
 | 静态检查 | `.\gradlew.bat :app:detekt :app:ktlintCheck` | 零告警（本轮修掉 4 处 detekt 与 2 处 ktlint：`ReturnCount` ×2、`LoopWithTooManyJumpStatements`、`LongMethod`、未使用导入 ×2） |
 
 `BackupRestoreFidelityTest` 是本轮新增的保真度回归：备份内部重名不改名、本机重名才加后缀、
 覆盖恢复保留原名、内置故事标记跟着角色重映射、指向不存在角色的标记不写、
 `turn_id` 保时间戳而重映射消息 id、确认行指向恢复后的判定行、指向空判定的备份按不自洽拒绝。
+`BackupRepositoryTest.ackStillPointsToItsCheckWhenTheAckComesFirst` 额外把确认行挪到判定之前，
+确认行仍要指向恢复后的判定行：恢复不能靠「确认行写在判定之后」这个行序假设。
 
 ## 设备界面与真实请求核对（模拟器）
 
@@ -124,6 +126,13 @@ conversations: (5, 5, 代班看店, leaf=17), (6, 6, 雨夜书店, leaf=24)
 play_entries: 15–21 同样重映射，ack 行 path="19" 指向恢复后的判定行 id 19
 settings : builtin_story.rainy_bookstore = 4, builtin_story.shift_cover = 3  ← 本机已有的不覆盖
 ```
+
+### 两趟写入改动后的复验
+
+把玩法记录改成「先写判定与状态、再写确认行」之后，用新包在同一个模拟器上重跑了一遍覆盖恢复
+（同一份 `verify-1947.zip`）：角色仍是无后缀的「林岚」，标记仍指向新角色 id，
+`scene` 行 `turn_id` 仍是 `1797623154716`，`ack` 行 `path="26"` 指向恢复后的判定行 id `26`，
+七行玩法记录的先后顺序与源库一致。
 
 ## 未验证项与边界
 
