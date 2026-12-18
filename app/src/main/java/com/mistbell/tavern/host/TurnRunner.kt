@@ -287,10 +287,13 @@ class TurnRunner(
                 ledgerSaved = true
             }
             // 停下来的半截回复也会进这个函数，只为把已收到的文字留下。
-            // 每条判定要等这段回复已经落库、并且它自己的结果句真的在正文里，才算被叙述过。
+            // 确认看的是界面上看得见的正文和判定 id。选项块没写完时，标记后面的占位符玩家看不见。
             // 确认挂在助手消息上：同一行动另一片回复叶没有这条确认，仍会重讲同一结果。
             if (assistantId != 0L && narrated.isNotEmpty()) {
-                val acked = narrated.filter { check -> CheckNarration.narrated(text, check) }.map { it.id }
+                val acked =
+                    CheckNarration
+                        .coveredIds(draft.partial, narrated, appendMissing = draft.streamCompleted)
+                        .toList()
                 if (acked.isNotEmpty()) {
                     host.play.acknowledgeNarration(draft.request.conversationId, acked, assistantId, clock())
                 }

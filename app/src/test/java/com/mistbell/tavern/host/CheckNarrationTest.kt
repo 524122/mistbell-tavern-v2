@@ -125,6 +125,7 @@ class CheckNarrationTest {
         val partial = CheckNarration.partial(reply, check())
 
         assertFalse(CheckNarration.narrated(partial, check()))
+        assertTrue(CheckNarration.coveredIds(reply, listOf(check()), appendMissing = false).isEmpty())
     }
 
     /** 正文有占位符、选项抄了原句：预览里的正文要保住结果句。 */
@@ -194,6 +195,93 @@ class CheckNarrationTest {
         val preview = CheckNarration.preview("门开了。" + SkillCheck.token(first) + "[[check:2", listOf(first, second))
 
         assertEquals("门开了。" + SkillCheck.prose(first), preview)
+    }
+
+    /** 只写了其中一条的占位符就中断：结果相同的另一条不能被确认，正文里也只留一句。 */
+    @Test
+    fun identicalResultsStaySeparateWhenOnlyOneTokenIsWritten() {
+        val first = check(id = 30L)
+        val second = check(id = 31L)
+        val raw = "门开了。" + SkillCheck.token(first)
+        val partial = CheckNarration.partial(raw, listOf(first, second))
+        val covered = CheckNarration.coveredIds(raw, listOf(first, second), appendMissing = false)
+
+        assertEquals(setOf(30L), covered)
+        assertFalse(partial.contains("[[check:"))
+        assertEquals(1, Regex(Regex.escape(SkillCheck.prose(first))).findAll(partial).count())
+    }
+
+    /** 两条占位符都写了：即使结果句一字不差，也各留一句，并分别确认。 */
+    @Test
+    fun identicalResultsEachKeepASentenceWhenBothTokensArePresent() {
+        val first = check(id = 30L)
+        val second = check(id = 31L)
+        val raw = SkillCheck.token(first) + "然后" + SkillCheck.token(second)
+        val settled = CheckNarration.settle(raw, listOf(first, second))
+        val covered = CheckNarration.coveredIds(raw, listOf(first, second), appendMissing = true)
+
+        assertEquals(setOf(30L, 31L), covered)
+        assertEquals(2, Regex(Regex.escape(SkillCheck.prose(first))).findAll(settled).count())
+    }
+
+    /** 抄来的同一句先抵消已经认领的判定，不会顺手把下一条相同结果也确认掉。 */
+    @Test
+    fun aCopiedSentenceDoesNotConfirmTheNextIdenticalCheck() {
+        val first = check(id = 30L)
+        val second = check(id = 31L)
+        val raw = "门开了。" + SkillCheck.token(first) + SkillCheck.prose(first)
+        val partial = CheckNarration.partial(raw, listOf(first, second))
+        val covered = CheckNarration.coveredIds(raw, listOf(first, second), appendMissing = false)
+
+        assertEquals(setOf(30L), covered)
+        assertEquals(1, Regex(Regex.escape(SkillCheck.prose(first))).findAll(partial).count())
+    }
+
+    /** 选项块写到一半就停：占位符在玩家看不见的后半段，不能确认，可见正文里也没有结果句。 */
+    @Test
+    fun anInterruptedOptionsBlockDoesNotConfirmTheHiddenToken() {
+        val first = check(id = 30L)
+        val raw = "你推开了书店的大门。\n\n" + StoryOptions.OPEN + "\n- [[check:30]]"
+        val partial = CheckNarration.partial(raw, listOf(first))
+        val visible = StoryOptions.parse(partial).prose
+        val covered = CheckNarration.coveredIds(raw, listOf(first), appendMissing = false)
+
+        assertTrue(covered.isEmpty())
+        assertFalse(visible.contains(SkillCheck.prose(first)))
+        assertFalse(visible.contains("[[check:"))
+        assertFalse(visible.contains(StoryOptions.OPEN))
+    }
+
+    /** 选项块没有结束标记，这一轮却正常结束：补上的结果句要落在看得见的正文里，并据此确认。 */
+    @Test
+    fun aMissingOptionsFencePutsAppendedSentencesInTheVisibleProse() {
+        val first = check(id = 30L, changes = "体力 80 改为 75。")
+        val second = check(id = 31L, changes = "线索已记下。")
+        val raw = "你推开了书店的大门。\n\n" + StoryOptions.OPEN + "\n- [[check:30]]"
+        val settled = CheckNarration.settle(raw, listOf(first, second))
+        val visible = StoryOptions.parse(settled).prose
+        val covered = CheckNarration.coveredIds(raw, listOf(first, second), appendMissing = true)
+
+        assertEquals(setOf(30L, 31L), covered)
+        assertTrue(visible.contains(SkillCheck.prose(first)))
+        assertTrue(visible.contains(SkillCheck.prose(second)))
+        assertFalse(visible.contains(StoryOptions.OPEN))
+    }
+
+    /** 选项块格式不对：补句同样写进可见正文，不藏在坏块后面。 */
+    @Test
+    fun aMalformedOptionsBlockStillShowsTheAppendedSentences() {
+        val first = check(id = 30L, changes = "体力 80 改为 75。")
+        val second = check(id = 31L, changes = "线索已记下。")
+        val raw = "你推开了书店的大门。\n\n" + StoryOptions.OPEN + "\n坏了\n" + FENCE
+        val settled = CheckNarration.settle(raw, listOf(first, second))
+        val visible = StoryOptions.parse(settled).prose
+        val covered = CheckNarration.coveredIds(raw, listOf(first, second), appendMissing = true)
+
+        assertEquals(setOf(30L, 31L), covered)
+        assertTrue(visible.contains(SkillCheck.prose(first)))
+        assertTrue(visible.contains(SkillCheck.prose(second)))
+        assertFalse(visible.contains(StoryOptions.OPEN))
     }
 
     private fun token(): String = SkillCheck.token(check())
