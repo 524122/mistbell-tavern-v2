@@ -27,7 +27,7 @@ private const val SCENE_CONFLICT = "场景条件冲突"
 private const val UNKNOWN_SCENE = "没有这个场景"
 private const val STALE_SCENE = "场景起点对不上"
 private const val SAME_SCENE = "已经是这个场景"
-private const val STALE_ANCHOR = "锚点不在当前路径上"
+private const val STALE_ANCHOR = "锚点不是当前活跃叶"
 
 /** 场景转换的裁决结果：能转就给出起点与锚点，不能转就给出拒绝原因。 */
 internal sealed class TransitionPlan {
@@ -222,7 +222,8 @@ private fun moveRejection(
         definition.scene(write.toScene) == null -> UNKNOWN_SCENE
         write.expectedFrom != null && write.expectedFrom != from -> STALE_SCENE
         from == write.toScene -> SAME_SCENE
-        write.anchorMessageId != null && write.anchorMessageId !in path -> STALE_ANCHOR
+        // 显式锚点必须是路径末端，也就是当前活跃叶。更早的消息是历史祖先，接在那里会改写已经走过的场景链。
+        write.anchorMessageId != null && write.anchorMessageId != path.lastOrNull() -> STALE_ANCHOR
         else -> null
     }
 }
