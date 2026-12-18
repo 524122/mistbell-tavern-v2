@@ -1,8 +1,8 @@
 # 玩法评测口径
 
-- 状态：口径已定，基线未量
-- 日期：2026-12-07
-- 相关：`docs/adr/0005-playability-direction.md`、`docs/architecture/playability-assessment.md`、`docs/legacy/MEMORY_EVAL.md`（方法来源，只读）
+- 状态：口径已定；阶段 7 的脚本夹具基线已量，真实模型基线待录
+- 日期：2026-12-07（2026-12-18 补阶段 7 装置与夹具基线）
+- 相关：`docs/adr/0005-playability-direction.md`、`docs/architecture/playability-assessment.md`、`docs/architecture/story-consistency-baseline.md`（阶段 7 基线与夹具）、`docs/legacy/MEMORY_EVAL.md`（方法来源，只读）
 - 约定：沿用 `MEMORY_EVAL.md` 的纪律——三种证据分开、闸门明确、改提示词必须重录再回放、新机制要有基线才能进主干。本文只写玩法这一层，不改 legacy 文档。
 
 ## 一、三种证据（沿用）
@@ -53,6 +53,10 @@
 1. 先在 ORACLE 上把机制跑通：状态模型、判定、界面控件各有一组固定夹具。
 2. 再录 RECORDED：真实模型下量选项、状态、判定的指标，写成带数字的基线报告。
 3. 闸门在基线出来之后才定，不先定数字再凑。
+
+阶段 7 已按这套流程做了第一步：确定性夹具与装置在 `app/src/test/java/com/mistbell/tavern/eval/story/`，
+脚本夹具数字与失败分析见[叙事一致性基线](story-consistency-baseline.md)。第二步（真实模型录制）本机没有密钥，
+指标行留空待录；宿主侧三类错误与分支泄漏、旧值回潮以零错误为目标，脚本夹具上已成立。
 
 ## 四、改动什么要重录
 
