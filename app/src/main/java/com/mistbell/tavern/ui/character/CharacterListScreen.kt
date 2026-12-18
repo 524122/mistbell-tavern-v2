@@ -25,6 +25,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mistbell.tavern.data.interop.CardParser
 import com.mistbell.tavern.data.local.entity.CharacterEntity
 import com.mistbell.tavern.di.AppContainer
+import com.mistbell.tavern.story.BuiltInStory
 import com.mistbell.tavern.ui.viewModelFactory
 
 private val CARD_MIME_TYPES = arrayOf("image/png", "application/json")
@@ -36,12 +37,15 @@ internal data class CharacterActions(
     val onEdit: (Long) -> Unit,
     val onExport: (CharacterEntity) -> Unit,
     val onDelete: (Long) -> Unit,
+    val onStartBuiltIn: (String) -> Unit,
 )
 
 internal data class CharacterListState(
     val characters: List<CharacterEntity>,
     val importError: String?,
     val exportNotice: ExportNotice?,
+    val builtInStories: List<BuiltInStory>,
+    val storyError: String?,
     val searchQuery: String,
 )
 
@@ -56,6 +60,7 @@ fun CharacterListScreen(
     val characters by viewModel.characters.collectAsStateWithLifecycle()
     val importError by viewModel.importError.collectAsStateWithLifecycle()
     val exportNotice by viewModel.exportNotice.collectAsStateWithLifecycle()
+    val storyError by viewModel.storyError.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // 系统文件选择器打开期间 Activity 可能重建，普通 remember 会把待导出的角色 id 复位成 0，
     // 回来后导出的就不是刚才选的那一位。导出失败时 ViewModel 会给出提示，不会写坏文件。
@@ -76,7 +81,15 @@ fun CharacterListScreen(
         topBar = { CharacterListTopBar(onImport = onImport, onOpenSettings = onOpenSettings) },
     ) { padding ->
         CharacterListContent(
-            state = CharacterListState(characters, importError, exportNotice, searchQuery),
+            state =
+                CharacterListState(
+                    characters,
+                    importError,
+                    exportNotice,
+                    viewModel.builtInStories,
+                    storyError,
+                    searchQuery,
+                ),
             onSearchChange = { searchQuery = it },
             actions =
                 CharacterActions(
@@ -89,6 +102,9 @@ fun CharacterListScreen(
                         exportLauncher.launch(exportFileName(character.name))
                     },
                     onDelete = viewModel::delete,
+                    onStartBuiltIn = { key ->
+                        viewModel.startBuiltInStory(key) { id -> onOpenChat(id) }
+                    },
                 ),
             modifier = Modifier.padding(padding),
         )
@@ -104,6 +120,7 @@ private fun rememberCharacterListViewModel(container: AppContainer): CharacterLi
                     container.characterRepository,
                     container.worldBookRepository,
                     container.avatarStore,
+                    container.storyLauncher,
                     container::awaitImportRecovery,
                 )
             },

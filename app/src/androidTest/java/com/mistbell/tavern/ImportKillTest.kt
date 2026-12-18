@@ -45,7 +45,7 @@ class ImportKillTest {
                     container.characterRepository,
                     container.worldBookRepository,
                     container.avatarStore,
-                    container::awaitImportRecovery,
+                    awaitImportReady = container::awaitImportRecovery,
                 )
             val collector = launch { viewModel.characters.collect { } }
             val delayMs =

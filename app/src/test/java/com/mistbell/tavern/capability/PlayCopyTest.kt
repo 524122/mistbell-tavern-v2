@@ -1,6 +1,6 @@
 package com.mistbell.tavern.capability
 
-import com.mistbell.tavern.capability.scene.BuiltInStories
+import com.mistbell.tavern.story.RainyBookstoreStory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,10 +45,10 @@ class PlayCopyTest {
 
     @Test
     fun storyKeysUseTheirOwnLabelsAndMarkHiddenKeys() {
-        val story = BuiltInStories.rainyBookstore
-        val rows = PlaySheet.rows(listOf(StateCell(BuiltInStories.KEY_VIGOR, "75")), story.keys)
-        val vigor = rows.first { it.path == BuiltInStories.KEY_VIGOR }
-        val clue = rows.first { it.path == BuiltInStories.KEY_CLUE_BELL }
+        val story = RainyBookstoreStory.definition
+        val rows = PlaySheet.rows(listOf(StateCell(RainyBookstoreStory.KEY_VIGOR, "75")), story.keys)
+        val vigor = rows.first { it.path == RainyBookstoreStory.KEY_VIGOR }
+        val clue = rows.first { it.path == RainyBookstoreStory.KEY_CLUE_BELL }
 
         assertEquals("体力", vigor.label)
         assertTrue(vigor.settled)
@@ -73,21 +73,21 @@ class PlayCopyTest {
 
     @Test
     fun booleanRowsSpeakInYesAndNoAndStayHiddenUntilRevealed() {
-        val story = BuiltInStories.rainyBookstore
+        val story = RainyBookstoreStory.definition
         val untouched = PlaySheet.rows(emptyList(), story.keys)
-        val hiddenClue = untouched.first { it.path == BuiltInStories.KEY_CLUE_BELL }
+        val hiddenClue = untouched.first { it.path == RainyBookstoreStory.KEY_CLUE_BELL }
         assertTrue(hiddenClue.hidden)
 
         val rows =
             PlaySheet.rows(
                 listOf(
-                    StateCell(BuiltInStories.KEY_CLUE_BELL, "true"),
-                    StateCell(BuiltInStories.KEY_TRACKS_VISIBLE, "false"),
+                    StateCell(RainyBookstoreStory.KEY_CLUE_BELL, "true"),
+                    StateCell(RainyBookstoreStory.KEY_TRACKS_VISIBLE, "false"),
                 ),
                 story.keys,
             )
-        val clue = rows.first { it.path == BuiltInStories.KEY_CLUE_BELL }
-        val tracks = rows.first { it.path == BuiltInStories.KEY_TRACKS_VISIBLE }
+        val clue = rows.first { it.path == RainyBookstoreStory.KEY_CLUE_BELL }
+        val tracks = rows.first { it.path == RainyBookstoreStory.KEY_TRACKS_VISIBLE }
 
         assertFalse(clue.hidden)
         assertEquals("钟声线索 有", PlayCopy.settledSummary(listOf(clue)))

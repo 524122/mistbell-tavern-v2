@@ -10,7 +10,9 @@ import com.mistbell.tavern.data.interop.CardParser
 import com.mistbell.tavern.data.interop.StCardCodec
 import com.mistbell.tavern.data.local.entity.CharacterEntity
 import com.mistbell.tavern.data.repository.CharacterRepository
+import com.mistbell.tavern.data.repository.StoryOpener
 import com.mistbell.tavern.data.repository.WorldBookRepository
+import com.mistbell.tavern.story.BuiltInStory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +37,7 @@ class CharacterListViewModel(
     private val characterRepository: CharacterRepository,
     private val worldBookRepository: WorldBookRepository,
     private val avatarStore: AvatarStore,
+    private val storyGateway: StoryOpener? = null,
     private val awaitImportReady: suspend () -> Unit = {},
 ) : ViewModel() {
     private val cardImporter =
@@ -49,6 +52,12 @@ class CharacterListViewModel(
 
     private val _exportNotice = MutableStateFlow<ExportNotice?>(null)
     val exportNotice: StateFlow<ExportNotice?> = _exportNotice.asStateFlow()
+
+    private val _storyError = MutableStateFlow<String?>(null)
+    val storyError: StateFlow<String?> = _storyError.asStateFlow()
+
+    /** 角色列表上的内置故事入口；没有注入时为空，不凭空造故事。 */
+    val builtInStories: List<BuiltInStory> = storyGateway?.entries.orEmpty()
 
     fun importCard(
         resolver: ContentResolver,
@@ -87,6 +96,32 @@ class CharacterListViewModel(
         }
     }
 
+    /**
+     * 点内置故事的「开始」：宿主创建或找回内置角色与绑定会话，再进聊天页。
+     * 失败只提示错误，不导航；重复点击走同一入口，不重复造角色。
+     */
+    @Suppress("TooGenericExceptionCaught")
+    fun startBuiltInStory(
+        key: String,
+        onOpened: (Long) -> Unit,
+    ) {
+        val gateway = storyGateway
+        if (gateway == null) {
+            _storyError.value = STORY_UNAVAILABLE
+            return
+        }
+        viewModelScope.launch {
+            _storyError.value = null
+            try {
+                onOpened(gateway.open(key))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _storyError.value = error.message ?: STORY_FAILED
+            }
+        }
+    }
+
     fun delete(characterId: Long) {
         viewModelScope.launch {
             // 行删掉之后就拿不到标识了。先记下再删文件。
@@ -96,10 +131,6 @@ class CharacterListViewModel(
             // 删不掉的文件已经没有角色行，不会进下次启动的保留集合。
             // 这里不能扫整个目录：正在导入的暂存可能还在写。
         }
-    }
-
-    fun clearImportError() {
-        _importError.value = null
     }
 
     /**
@@ -189,5 +220,7 @@ class CharacterListViewModel(
         const val EXPORT_MISSING = "这张卡导不出来"
         const val EXPORT_UNWRITABLE = "写不了导出文件"
         const val EXPORT_LEGACY_UNREADABLE = "这张卡的旧立绘没能读出来"
+        const val STORY_FAILED = "内置故事暂时打不开"
+        const val STORY_UNAVAILABLE = "内置故事暂时打不开"
     }
 }

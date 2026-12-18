@@ -4,7 +4,6 @@ import com.mistbell.tavern.capability.StateWriter
 import com.mistbell.tavern.capability.scene.ActionDecision
 import com.mistbell.tavern.capability.scene.ActionOffer
 import com.mistbell.tavern.capability.scene.ActionResolver
-import com.mistbell.tavern.capability.scene.BuiltInStories
 import com.mistbell.tavern.capability.scene.OfferToken
 import com.mistbell.tavern.capability.scene.SceneTransitionResult
 import com.mistbell.tavern.capability.scene.SceneTransitionWrite
@@ -24,6 +23,8 @@ import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.ImmediateTransactions
 import com.mistbell.tavern.data.repository.PlayRepository
 import com.mistbell.tavern.data.repository.RoomActionRecorder
+import com.mistbell.tavern.story.BuiltInStories
+import com.mistbell.tavern.story.RainyBookstoreStory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -35,13 +36,13 @@ import org.junit.Test
 
 /** 规则行动在一个事务里完成校验、落库与记录；过期令牌与不可用行动零副作用。 */
 class ActionExecutorTest {
-    private val story = BuiltInStories.rainyBookstore
+    private val story = RainyBookstoreStory.definition
 
     @Test
     fun lookLedgerRevealsTheClueAndWritesARuleCell() =
         runTest {
             val store = store()
-            val offer = offer(store, BuiltInStories.ACTION_LOOK_LEDGER)
+            val offer = offer(store, RainyBookstoreStory.ACTION_LOOK_LEDGER)
 
             val outcome =
                 store.executor.execute(
@@ -50,15 +51,15 @@ class ActionExecutorTest {
             val applied = outcome as ActionExecution.Applied
             val result = applied.result
 
-            assertEquals(BuiltInStories.ACTION_LOOK_LEDGER, result.actionId)
-            assertEquals(BuiltInStories.SCENE_BOOKSTORE, result.sceneBefore)
-            assertEquals(BuiltInStories.SCENE_BOOKSTORE, result.sceneAfter)
+            assertEquals(RainyBookstoreStory.ACTION_LOOK_LEDGER, result.actionId)
+            assertEquals(RainyBookstoreStory.SCENE_BOOKSTORE, result.sceneBefore)
+            assertEquals(RainyBookstoreStory.SCENE_BOOKSTORE, result.sceneAfter)
             assertNull(result.check)
             assertNull(result.sentence)
             assertEquals(
                 listOf(
                     StateChange(
-                        BuiltInStories.KEY_CLUE_BELL,
+                        RainyBookstoreStory.KEY_CLUE_BELL,
                         "false",
                         "true",
                         StateWriter.RULE,
@@ -66,7 +67,7 @@ class ActionExecutorTest {
                 ),
                 result.changes,
             )
-            assertEquals(listOf(BuiltInStories.KEY_CLUE_BELL), result.reveals)
+            assertEquals(listOf(RainyBookstoreStory.KEY_CLUE_BELL), result.reveals)
             assertEquals(1L, applied.actionMessageId)
 
             val message = store.messages.listByConversation(CONVERSATION).single()
@@ -75,14 +76,14 @@ class ActionExecutorTest {
             assertEquals(1L, store.conversations.leaf(CONVERSATION))
             assertEquals(
                 "true",
-                store.repo.cells(CONVERSATION).first { it.path == BuiltInStories.KEY_CLUE_BELL }.value,
+                store.repo.cells(CONVERSATION).first { it.path == RainyBookstoreStory.KEY_CLUE_BELL }.value,
             )
             assertEquals(
-                listOf(BuiltInStories.ACTION_ENTER_FOREST),
+                listOf(RainyBookstoreStory.ACTION_ENTER_FOREST),
                 ActionResolver.offers(store.repo.read(CONVERSATION)).map { it.actionId },
             )
             val record = store.play.entries(CONVERSATION).single { it.kind == "action" }
-            assertEquals(BuiltInStories.ACTION_LOOK_LEDGER, record.path)
+            assertEquals(RainyBookstoreStory.ACTION_LOOK_LEDGER, record.path)
             assertEquals("翻看旧账本", record.reason)
             assertEquals(1L, record.anchorMessageId)
             assertEquals(1L, record.turnId)
@@ -93,26 +94,26 @@ class ActionExecutorTest {
     fun enterForestMovesTheSceneAndOffersTheForestActions() =
         runTest {
             val store = store()
-            val offer = offer(store, BuiltInStories.ACTION_ENTER_FOREST)
+            val offer = offer(store, RainyBookstoreStory.ACTION_ENTER_FOREST)
 
             val applied =
                 store.executor.execute(ActionRequest(CONVERSATION, offer.actionId, offer.token))
                     as ActionExecution.Applied
 
-            assertEquals(BuiltInStories.SCENE_BOOKSTORE, applied.result.sceneBefore)
-            assertEquals(BuiltInStories.SCENE_FOREST, applied.result.sceneAfter)
+            assertEquals(RainyBookstoreStory.SCENE_BOOKSTORE, applied.result.sceneBefore)
+            assertEquals(RainyBookstoreStory.SCENE_FOREST, applied.result.sceneAfter)
             assertTrue(applied.result.changes.isEmpty())
             assertNull(applied.result.check)
             assertEquals(
-                BuiltInStories.SCENE_FOREST,
+                RainyBookstoreStory.SCENE_FOREST,
                 store.repo.read(CONVERSATION).scene.sceneId,
             )
             assertEquals(
                 listOf(
-                    BuiltInStories.ACTION_READ_TRACKS,
-                    BuiltInStories.ACTION_FOLLOW_TRACKS,
-                    BuiltInStories.ACTION_FOLLOW_STREAM,
-                    BuiltInStories.ACTION_RETURN_BOOKSTORE,
+                    RainyBookstoreStory.ACTION_READ_TRACKS,
+                    RainyBookstoreStory.ACTION_FOLLOW_TRACKS,
+                    RainyBookstoreStory.ACTION_FOLLOW_STREAM,
+                    RainyBookstoreStory.ACTION_RETURN_BOOKSTORE,
                 ),
                 ActionResolver.offers(store.repo.read(CONVERSATION)).map { it.actionId },
             )
@@ -123,7 +124,7 @@ class ActionExecutorTest {
     fun failedCheckSpendsVigorAndHidesTheTracksAction() =
         runTest {
             val store = forestStore()
-            val offer = offer(store, BuiltInStories.ACTION_READ_TRACKS)
+            val offer = offer(store, RainyBookstoreStory.ACTION_READ_TRACKS)
 
             val applied =
                 store.executor.execute(ActionRequest(CONVERSATION, offer.actionId, offer.token))
@@ -135,14 +136,14 @@ class ActionExecutorTest {
             assertFalse(check!!.success)
             assertEquals(1, check.roll)
             assertEquals(8, check.modifier)
-            assertEquals(BuiltInStories.CHECK_DIFFICULTY, check.difficulty)
+            assertEquals(RainyBookstoreStory.CHECK_DIFFICULTY, check.difficulty)
             assertEquals("辨认足迹", check.name)
             assertTrue(check.pendingPrompt)
             assertTrue(check.id > 0L)
             assertEquals(
                 listOf(
-                    StateChange(BuiltInStories.KEY_VIGOR, "80", "75", StateWriter.RULE),
-                    StateChange(BuiltInStories.KEY_TRACKS_VISIBLE, "true", "false", StateWriter.RULE),
+                    StateChange(RainyBookstoreStory.KEY_VIGOR, "80", "75", StateWriter.RULE),
+                    StateChange(RainyBookstoreStory.KEY_TRACKS_VISIBLE, "true", "false", StateWriter.RULE),
                 ),
                 result.changes,
             )
@@ -154,16 +155,16 @@ class ActionExecutorTest {
             assertEquals(1L, applied.actionMessageId)
 
             val cells = store.repo.cells(CONVERSATION)
-            assertEquals("75", cells.first { it.path == BuiltInStories.KEY_VIGOR }.value)
-            assertEquals("false", cells.first { it.path == BuiltInStories.KEY_TRACKS_VISIBLE }.value)
+            assertEquals("75", cells.first { it.path == RainyBookstoreStory.KEY_VIGOR }.value)
+            assertEquals("false", cells.first { it.path == RainyBookstoreStory.KEY_TRACKS_VISIBLE }.value)
             val snapshot = store.repo.read(CONVERSATION)
             assertEquals(1, snapshot.pendingChecks.size)
             assertEquals(check.id, snapshot.pendingChecks.single().id)
             assertEquals(
                 listOf(
-                    BuiltInStories.ACTION_READ_TRACKS,
-                    BuiltInStories.ACTION_FOLLOW_STREAM,
-                    BuiltInStories.ACTION_RETURN_BOOKSTORE,
+                    RainyBookstoreStory.ACTION_READ_TRACKS,
+                    RainyBookstoreStory.ACTION_FOLLOW_STREAM,
+                    RainyBookstoreStory.ACTION_RETURN_BOOKSTORE,
                 ),
                 ActionResolver.offers(snapshot).map { it.actionId },
             )
@@ -182,7 +183,7 @@ class ActionExecutorTest {
                 content = "先歇口气",
                 createdAt = NOW,
             )
-            val offer = offer(store, BuiltInStories.ACTION_READ_TRACKS)
+            val offer = offer(store, RainyBookstoreStory.ACTION_READ_TRACKS)
 
             val applied =
                 store.executor.execute(ActionRequest(CONVERSATION, offer.actionId, offer.token))
@@ -193,15 +194,15 @@ class ActionExecutorTest {
             assertTrue(check!!.success)
             assertEquals(20, check.roll)
             assertTrue(applied.result.changes.isEmpty())
-            assertEquals(listOf(BuiltInStories.KEY_TRACKS_VISIBLE), applied.result.reveals)
+            assertEquals(listOf(RainyBookstoreStory.KEY_TRACKS_VISIBLE), applied.result.reveals)
             assertEquals("辨认足迹：掷出 20，调整 +8，难度 12，成功。", applied.result.sentence)
             assertTrue(store.repo.cells(CONVERSATION).isEmpty())
             assertEquals(
                 listOf(
-                    BuiltInStories.ACTION_READ_TRACKS,
-                    BuiltInStories.ACTION_FOLLOW_TRACKS,
-                    BuiltInStories.ACTION_FOLLOW_STREAM,
-                    BuiltInStories.ACTION_RETURN_BOOKSTORE,
+                    RainyBookstoreStory.ACTION_READ_TRACKS,
+                    RainyBookstoreStory.ACTION_FOLLOW_TRACKS,
+                    RainyBookstoreStory.ACTION_FOLLOW_STREAM,
+                    RainyBookstoreStory.ACTION_RETURN_BOOKSTORE,
                 ),
                 ActionResolver.offers(store.repo.read(CONVERSATION)).map { it.actionId },
             )
@@ -211,7 +212,7 @@ class ActionExecutorTest {
     fun theSameTokenCannotSettleTwice() =
         runTest {
             val store = forestStore()
-            val offer = offer(store, BuiltInStories.ACTION_READ_TRACKS)
+            val offer = offer(store, RainyBookstoreStory.ACTION_READ_TRACKS)
             val request = ActionRequest(CONVERSATION, offer.actionId, offer.token)
             assertTrue(store.executor.execute(request) is ActionExecution.Applied)
             val messages = store.messages.listByConversation(CONVERSATION).size
@@ -224,7 +225,7 @@ class ActionExecutorTest {
             assertEquals(rows, store.play.count())
             assertEquals(
                 "75",
-                store.repo.cells(CONVERSATION).first { it.path == BuiltInStories.KEY_VIGOR }.value,
+                store.repo.cells(CONVERSATION).first { it.path == RainyBookstoreStory.KEY_VIGOR }.value,
             )
         }
 
@@ -239,7 +240,7 @@ class ActionExecutorTest {
                     content = "林岚抬头。",
                     createdAt = NOW,
                 )
-            val offer = offer(store, BuiltInStories.ACTION_LOOK_LEDGER)
+            val offer = offer(store, RainyBookstoreStory.ACTION_LOOK_LEDGER)
             val applied =
                 store.executor.execute(ActionRequest(CONVERSATION, offer.actionId, offer.token))
                     as ActionExecution.Applied
@@ -256,7 +257,7 @@ class ActionExecutorTest {
             assertEquals(0L, otherBranch.revision)
             assertTrue(store.repo.pendingChecks(CONVERSATION).isEmpty())
             assertEquals(
-                listOf(BuiltInStories.ACTION_LOOK_LEDGER, BuiltInStories.ACTION_ENTER_FOREST),
+                listOf(RainyBookstoreStory.ACTION_LOOK_LEDGER, RainyBookstoreStory.ACTION_ENTER_FOREST),
                 ActionResolver.offers(otherBranch).map { it.actionId },
             )
             assertTrue(
@@ -267,10 +268,10 @@ class ActionExecutorTest {
             val restored = store.repo.read(CONVERSATION)
             assertEquals(
                 "true",
-                restored.cells.first { it.path == BuiltInStories.KEY_CLUE_BELL }.value,
+                restored.cells.first { it.path == RainyBookstoreStory.KEY_CLUE_BELL }.value,
             )
             assertEquals(
-                listOf(BuiltInStories.ACTION_ENTER_FOREST),
+                listOf(RainyBookstoreStory.ACTION_ENTER_FOREST),
                 ActionResolver.offers(restored).map { it.actionId },
             )
         }
@@ -281,16 +282,16 @@ class ActionExecutorTest {
             val store = store(bound = false)
             val token =
                 OfferToken(
-                    BuiltInStories.RAINY_BOOKSTORE_ID,
-                    BuiltInStories.RAINY_BOOKSTORE_VERSION,
-                    BuiltInStories.SCENE_BOOKSTORE,
+                    RainyBookstoreStory.ID,
+                    RainyBookstoreStory.VERSION,
+                    RainyBookstoreStory.SCENE_BOOKSTORE,
                     null,
                     0L,
                 )
 
             val outcome =
                 store.executor.execute(
-                    ActionRequest(CONVERSATION, BuiltInStories.ACTION_LOOK_LEDGER, token),
+                    ActionRequest(CONVERSATION, RainyBookstoreStory.ACTION_LOOK_LEDGER, token),
                 )
 
             assertEquals(ActionExecution.Rejected(ActionResolver.UNAVAILABLE), outcome)
@@ -302,7 +303,7 @@ class ActionExecutorTest {
     fun unresolvedStoryDefinitionRefusesActionsWithNoSideEffects() =
         runTest {
             val store = store()
-            val offer = offer(store, BuiltInStories.ACTION_LOOK_LEDGER)
+            val offer = offer(store, RainyBookstoreStory.ACTION_LOOK_LEDGER)
             val missing = PlayRepository(store.play, store.paths, ImmediateTransactions, StoryCatalog { null })
             val executor = ActionExecutor(store.chat, missing, RoomActionRecorder(store.play))
 
@@ -317,7 +318,7 @@ class ActionExecutorTest {
     fun aFailingTransactionBecomesFailedWithoutLeakingAnException() =
         runTest {
             val store = store()
-            val offer = offer(store, BuiltInStories.ACTION_LOOK_LEDGER)
+            val offer = offer(store, RainyBookstoreStory.ACTION_LOOK_LEDGER)
             val failing = FailingPlayStore(store.repo)
             val executor = ActionExecutor(store.chat, failing)
 
@@ -350,10 +351,10 @@ class ActionExecutorTest {
             store.repo.transition(
                 SceneTransitionWrite(
                     conversationId = CONVERSATION,
-                    toScene = BuiltInStories.SCENE_FOREST,
+                    toScene = RainyBookstoreStory.SCENE_FOREST,
                     now = NOW,
-                    expectedFrom = BuiltInStories.SCENE_BOOKSTORE,
-                    actionId = BuiltInStories.ACTION_ENTER_FOREST,
+                    expectedFrom = RainyBookstoreStory.SCENE_BOOKSTORE,
+                    actionId = RainyBookstoreStory.ACTION_ENTER_FOREST,
                 ),
             )
         assertTrue(moved is SceneTransitionResult.Applied)
@@ -373,7 +374,7 @@ class ActionExecutorTest {
         val play = MemoryPlayDao()
         val chat = ChatRepository(conversations, messages, ImmediateTransactions)
         val paths = ChatPlayPaths(conversations, messages)
-        val repo = PlayRepository(play, paths, ImmediateTransactions)
+        val repo = PlayRepository(play, paths, ImmediateTransactions, BuiltInStories)
         val executor = ActionExecutor(chat, repo, RoomActionRecorder(play))
     }
 

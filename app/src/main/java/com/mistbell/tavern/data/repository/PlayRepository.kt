@@ -2,7 +2,6 @@ package com.mistbell.tavern.data.repository
 
 import com.mistbell.tavern.capability.StateCell
 import com.mistbell.tavern.capability.StoredCheck
-import com.mistbell.tavern.capability.scene.BuiltInStories
 import com.mistbell.tavern.capability.scene.PlayFold
 import com.mistbell.tavern.capability.scene.PlaySnapshot
 import com.mistbell.tavern.capability.scene.SceneTransitionResult
@@ -28,7 +27,7 @@ class PlayRepository(
     private val dao: PlayDao,
     private val paths: PlayPathSource,
     private val transactions: TransactionRunner,
-    private val stories: StoryCatalog = BuiltInStories,
+    private val stories: StoryCatalog,
 ) : PlayStore {
     override suspend fun <T> transact(block: suspend PlayStore.() -> T): T {
         val store = this

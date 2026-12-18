@@ -1,8 +1,8 @@
 package com.mistbell.tavern.capability
 
-import com.mistbell.tavern.capability.scene.BuiltInStories
 import com.mistbell.tavern.capability.scene.PlaySnapshot
 import com.mistbell.tavern.capability.scene.SceneState
+import com.mistbell.tavern.story.RainyBookstoreStory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,7 +11,7 @@ import org.junit.Test
 
 /** 下一轮提示词带什么由折叠快照决定：故事、冲突与旧会话各走各的路，不互相借默认值。 */
 class PlayPromptOfTest {
-    private val story = BuiltInStories.rainyBookstore
+    private val story = RainyBookstoreStory.definition
     private val check =
         StoredCheck(4, BuiltInPlay.DIFFICULTY, 8, false, "体力 90 改为 70。", id = 7, pendingPrompt = true)
 
@@ -22,11 +22,11 @@ class PlayPromptOfTest {
                 scene =
                     SceneState(
                         binding = story.binding(),
-                        sceneId = BuiltInStories.SCENE_FOREST,
+                        sceneId = RainyBookstoreStory.SCENE_FOREST,
                         sceneLabel = "森林岔路",
                         keys = story.keys,
                     ),
-                cells = listOf(StateCell(BuiltInStories.KEY_VIGOR, "70")),
+                cells = listOf(StateCell(RainyBookstoreStory.KEY_VIGOR, "70")),
                 latestCheck = check,
                 pendingChecks = listOf(check),
             )
@@ -52,7 +52,7 @@ class PlayPromptOfTest {
             playPromptOf(
                 PlaySnapshot(
                     scene = scene,
-                    cells = listOf(StateCell(BuiltInStories.KEY_VIGOR, "70")),
+                    cells = listOf(StateCell(RainyBookstoreStory.KEY_VIGOR, "70")),
                     pendingChecks = listOf(check),
                 ),
                 enabled = false,

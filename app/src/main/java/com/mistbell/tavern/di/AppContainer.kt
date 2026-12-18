@@ -15,11 +15,13 @@ import com.mistbell.tavern.data.repository.ProviderRepository
 import com.mistbell.tavern.data.repository.RoomActionRecorder
 import com.mistbell.tavern.data.repository.RoomTransactionRunner
 import com.mistbell.tavern.data.repository.SettingsRepository
+import com.mistbell.tavern.data.repository.StoryLauncher
 import com.mistbell.tavern.data.repository.WorldBookRepository
 import com.mistbell.tavern.data.secure.KeystoreSecretStore
 import com.mistbell.tavern.data.secure.SecretStore
 import com.mistbell.tavern.host.TurnHost
 import com.mistbell.tavern.host.TurnRunner
+import com.mistbell.tavern.story.BuiltInStories
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -70,7 +72,18 @@ class AppContainer(context: Context) {
 
     val playRepository: PlayRepository by lazy {
         val paths = ChatPlayPaths(database.conversationDao(), database.messageDao())
-        PlayRepository(database.playDao(), paths, RoomTransactionRunner(database))
+        PlayRepository(database.playDao(), paths, RoomTransactionRunner(database), BuiltInStories)
+    }
+
+    /** 宿主发起的示范故事入口：只有界面点「开始」才创建内置角色、会话与绑定。 */
+    val storyLauncher: StoryLauncher by lazy {
+        StoryLauncher(
+            characters = characterRepository,
+            chat = chatRepository,
+            play = playRepository,
+            settings = settingsRepository,
+            transactions = RoomTransactionRunner(database),
+        )
     }
 
     val bindingRepository: BindingRepository by lazy { BindingRepository(database.bindingDao()) }

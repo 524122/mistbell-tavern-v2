@@ -16,6 +16,7 @@ import com.mistbell.tavern.data.repository.PlayRepository
 import com.mistbell.tavern.data.repository.RoomTransactionRunner
 import com.mistbell.tavern.host.PlayAction
 import com.mistbell.tavern.host.PlayActions
+import com.mistbell.tavern.story.BuiltInStories
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -82,7 +83,7 @@ class PlaySettlementTest {
         dao: PlayDao = database.playDao(),
     ): PlayRepository {
         val paths = ChatPlayPaths(database.conversationDao(), database.messageDao())
-        return PlayRepository(dao, paths, RoomTransactionRunner(database))
+        return PlayRepository(dao, paths, RoomTransactionRunner(database), BuiltInStories)
     }
 
     private suspend fun onDatabase(block: suspend (AppDatabase) -> Unit) {

@@ -6,7 +6,6 @@ import com.mistbell.tavern.capability.StateCell
 import com.mistbell.tavern.capability.StoredCheck
 import com.mistbell.tavern.capability.scene.ActionCopy
 import com.mistbell.tavern.capability.scene.ActionOffer
-import com.mistbell.tavern.capability.scene.BuiltInStories
 import com.mistbell.tavern.capability.scene.PlaySnapshot
 import com.mistbell.tavern.capability.scene.SceneState
 import com.mistbell.tavern.capability.scene.SceneTransitionResult
@@ -47,6 +46,7 @@ import com.mistbell.tavern.data.secure.SecretStore
 import com.mistbell.tavern.host.PlayAction
 import com.mistbell.tavern.host.TurnHost
 import com.mistbell.tavern.host.TurnRunner
+import com.mistbell.tavern.story.RainyBookstoreStory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -98,11 +98,11 @@ class ChatViewModelPlayTest {
     @Test
     fun boundStoryShowsSceneNameAndStoryRows() =
         runTest {
-            val story = BuiltInStories.rainyBookstore
+            val story = RainyBookstoreStory.definition
             val scene =
                 SceneState(
                     binding = story.binding(),
-                    sceneId = BuiltInStories.SCENE_BOOKSTORE,
+                    sceneId = RainyBookstoreStory.SCENE_BOOKSTORE,
                     sceneLabel = "雨夜书店",
                     keys = story.keys,
                 )
@@ -355,11 +355,11 @@ class ChatViewModelPlayTest {
     @Test
     fun boundStoryOffersActionsWhileAnOrdinaryConversationHasNone() =
         runTest {
-            val story = BuiltInStories.rainyBookstore
+            val story = RainyBookstoreStory.definition
             val scene =
                 SceneState(
                     binding = story.binding(),
-                    sceneId = BuiltInStories.SCENE_BOOKSTORE,
+                    sceneId = RainyBookstoreStory.SCENE_BOOKSTORE,
                     sceneLabel = "雨夜书店",
                     keys = story.keys,
                 )
@@ -374,7 +374,7 @@ class ChatViewModelPlayTest {
             bound.load(CHARACTER)
 
             assertEquals(
-                listOf(BuiltInStories.ACTION_LOOK_LEDGER, BuiltInStories.ACTION_ENTER_FOREST),
+                listOf(RainyBookstoreStory.ACTION_LOOK_LEDGER, RainyBookstoreStory.ACTION_ENTER_FOREST),
                 bound.state.value.actionOffers.map { it.actionId },
             )
             val offer = bound.state.value.actionOffers.first()
@@ -391,14 +391,14 @@ class ChatViewModelPlayTest {
     @Test
     fun actingOnceSettlesAndKeepsTheDraftWhileTheStoreIsBusy() =
         runTest {
-            val story = BuiltInStories.rainyBookstore
+            val story = RainyBookstoreStory.definition
             val gate = CompletableDeferred<Unit>()
             val play = StoryPlayStore(story, gate)
             val messages = MessageDaoStub()
             val viewModel = viewModel(play, messages = messages)
             viewModel.load(CHARACTER)
             val offer = viewModel.state.value.actionOffers.first()
-            assertEquals(BuiltInStories.ACTION_LOOK_LEDGER, offer.actionId)
+            assertEquals(RainyBookstoreStory.ACTION_LOOK_LEDGER, offer.actionId)
 
             viewModel.onInputChange("我来躲雨")
             viewModel.act(offer)
@@ -415,9 +415,9 @@ class ChatViewModelPlayTest {
             assertFalse(viewModel.state.value.settling)
             assertFalse(viewModel.state.value.sending)
             assertEquals("再看看", viewModel.state.value.input)
-            assertEquals("true", play.written.first { it.path == BuiltInStories.KEY_CLUE_BELL }.value)
+            assertEquals("true", play.written.first { it.path == RainyBookstoreStory.KEY_CLUE_BELL }.value)
             assertEquals(
-                listOf(BuiltInStories.ACTION_ENTER_FOREST),
+                listOf(RainyBookstoreStory.ACTION_ENTER_FOREST),
                 viewModel.state.value.actionOffers.map { it.actionId },
             )
             assertTrue(messages.stored().any { it.role == "user" && it.content == "翻看旧账本" })
@@ -429,7 +429,7 @@ class ChatViewModelPlayTest {
     @Test
     fun staleAndHiddenActionsOnlyAskForARefresh() =
         runTest {
-            val story = BuiltInStories.rainyBookstore
+            val story = RainyBookstoreStory.definition
             val play = StoryPlayStore(story)
             val messages = MessageDaoStub()
             val viewModel = viewModel(play, messages = messages)
@@ -444,17 +444,21 @@ class ChatViewModelPlayTest {
             assertTrue(messages.stored().isEmpty())
             assertTrue(play.written.isEmpty())
 
-            val hidden = StoryPlayStore(story, initialCells = listOf(StateCell(BuiltInStories.KEY_CLUE_BELL, "true")))
+            val hidden =
+                StoryPlayStore(
+                    story,
+                    initialCells = listOf(StateCell(RainyBookstoreStory.KEY_CLUE_BELL, "true")),
+                )
             val guarded = viewModel(hidden, messages = messages)
             guarded.load(CHARACTER)
             val token = guarded.state.value.actionOffers.first().token
-            guarded.act(ActionOffer(BuiltInStories.ACTION_LOOK_LEDGER, "翻看旧账本", null, token))
+            guarded.act(ActionOffer(RainyBookstoreStory.ACTION_LOOK_LEDGER, "翻看旧账本", null, token))
             assertFalse(guarded.state.value.settling)
             assertEquals(ActionCopy.STALE, guarded.state.value.playNotice)
             assertFalse(guarded.state.value.playNotice.orEmpty().contains("钟声"))
             assertFalse(guarded.state.value.playNotice.orEmpty().contains("线索"))
             assertTrue(messages.stored().isEmpty())
-            assertTrue(hidden.written.none { it.path == BuiltInStories.KEY_CLUE_BELL && it.value == "false" })
+            assertTrue(hidden.written.none { it.path == RainyBookstoreStory.KEY_CLUE_BELL && it.value == "false" })
         }
 
     private fun traceReply(content: String): MockResponse {

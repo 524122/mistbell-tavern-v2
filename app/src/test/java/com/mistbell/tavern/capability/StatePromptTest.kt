@@ -1,6 +1,5 @@
 package com.mistbell.tavern.capability
 
-import com.mistbell.tavern.capability.scene.BuiltInStories
 import com.mistbell.tavern.core.Ledgers
 import com.mistbell.tavern.data.interop.CharacterCard
 import com.mistbell.tavern.data.local.entity.MessageEntity
@@ -8,6 +7,7 @@ import com.mistbell.tavern.data.prompt.MacroContext
 import com.mistbell.tavern.data.prompt.PromptBuilder
 import com.mistbell.tavern.data.prompt.PromptRequest
 import com.mistbell.tavern.data.prompt.SegmentKind
+import com.mistbell.tavern.story.RainyBookstoreStory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -104,11 +104,11 @@ class StatePromptTest {
 
     @Test
     fun storySceneAndItsOwnKeysEnterTheStateSegmentWithoutHiddenKeys() {
-        val story = BuiltInStories.rainyBookstore
+        val story = RainyBookstoreStory.definition
         val assembly =
             build(
                 PlayPrompt(
-                    cells = listOf(StateCell(BuiltInStories.KEY_VIGOR, "75")),
+                    cells = listOf(StateCell(RainyBookstoreStory.KEY_VIGOR, "75")),
                     include = true,
                     keys = story.keys,
                     scene = "雨夜书店",
@@ -139,7 +139,7 @@ class StatePromptTest {
 
     @Test
     fun unrevealedClueStaysOutOfThePromptUntilTheRuleWritesIt() {
-        val story = BuiltInStories.rainyBookstore
+        val story = RainyBookstoreStory.definition
         val hidden =
             build(
                 PlayPrompt(
@@ -151,13 +151,13 @@ class StatePromptTest {
         val hiddenText = hidden.messages.joinToString("\n") { it.content }
 
         assertFalse(hiddenText.contains("钟声线索"))
-        assertFalse(hiddenText.contains(BuiltInStories.KEY_CLUE_BELL))
+        assertFalse(hiddenText.contains(RainyBookstoreStory.KEY_CLUE_BELL))
         assertTrue(hidden.ledger.entries.any { it.body.decision == Ledgers.PLAYER_ONLY })
 
         val revealed =
             build(
                 PlayPrompt(
-                    cells = listOf(StateCell(BuiltInStories.KEY_CLUE_BELL, "true")),
+                    cells = listOf(StateCell(RainyBookstoreStory.KEY_CLUE_BELL, "true")),
                     include = true,
                     keys = story.keys,
                     scene = "雨夜书店",

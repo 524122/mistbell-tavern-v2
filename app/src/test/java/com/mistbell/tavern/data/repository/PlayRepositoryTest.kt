@@ -3,7 +3,6 @@ package com.mistbell.tavern.data.repository
 import com.mistbell.tavern.capability.BuiltInPlay
 import com.mistbell.tavern.capability.StateCell
 import com.mistbell.tavern.capability.StoredCheck
-import com.mistbell.tavern.capability.scene.BuiltInStories
 import com.mistbell.tavern.capability.scene.SceneTransitionResult
 import com.mistbell.tavern.capability.scene.SceneTransitionWrite
 import com.mistbell.tavern.capability.scene.StoryBinding
@@ -15,6 +14,8 @@ import com.mistbell.tavern.data.play.CellWrite
 import com.mistbell.tavern.data.play.CheckWrite
 import com.mistbell.tavern.data.play.pendingCheck
 import com.mistbell.tavern.data.play.scene
+import com.mistbell.tavern.story.BuiltInStories
+import com.mistbell.tavern.story.RainyBookstoreStory
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -30,8 +31,8 @@ import org.junit.Test
 class PlayRepositoryTest {
     private val dao = FakePlayDao()
     private val paths = FakePaths()
-    private val repository = PlayRepository(dao, paths, ImmediateTransactions)
-    private val story = BuiltInStories.rainyBookstore
+    private val repository = PlayRepository(dao, paths, ImmediateTransactions, BuiltInStories)
+    private val story = RainyBookstoreStory.definition
 
     @Test
     fun boundStoryStartsAtInitialSceneAndOrdinaryCardsHaveNoScene() =
@@ -41,7 +42,7 @@ class PlayRepositoryTest {
             val ordinary = repository.scene(OTHER)
 
             assertEquals(story.id, bound.binding?.storyId)
-            assertEquals(BuiltInStories.SCENE_BOOKSTORE, bound.sceneId)
+            assertEquals(RainyBookstoreStory.SCENE_BOOKSTORE, bound.sceneId)
             assertEquals("雨夜书店", bound.sceneLabel)
             assertNull(bound.conflict)
             assertEquals(story.keys, bound.keys)
@@ -75,9 +76,9 @@ class PlayRepositoryTest {
                 repository.transition(
                     SceneTransitionWrite(
                         conversationId = CONVERSATION,
-                        toScene = BuiltInStories.SCENE_FOREST,
+                        toScene = RainyBookstoreStory.SCENE_FOREST,
                         now = NOW,
-                        expectedFrom = BuiltInStories.SCENE_BOOKSTORE,
+                        expectedFrom = RainyBookstoreStory.SCENE_BOOKSTORE,
                         actionId = "bookstore.enter_forest",
                     ),
                 )
@@ -89,7 +90,7 @@ class PlayRepositoryTest {
             assertEquals("雨夜书店", repository.scene(CONVERSATION).sceneLabel)
 
             paths.path = listOf(1, 2)
-            val restarted = PlayRepository(dao, paths, ImmediateTransactions)
+            val restarted = PlayRepository(dao, paths, ImmediateTransactions, BuiltInStories)
             assertEquals("森林岔路", restarted.scene(CONVERSATION).sceneLabel)
         }
 
@@ -99,7 +100,7 @@ class PlayRepositoryTest {
             paths.path = listOf(1, 2)
             val noStory =
                 repository.transition(
-                    SceneTransitionWrite(CONVERSATION, BuiltInStories.SCENE_FOREST, NOW),
+                    SceneTransitionWrite(CONVERSATION, RainyBookstoreStory.SCENE_FOREST, NOW),
                 )
             repository.bindStory(CONVERSATION, story.binding(), NOW)
             val unknown =
@@ -110,16 +111,16 @@ class PlayRepositoryTest {
                 repository.transition(
                     SceneTransitionWrite(
                         CONVERSATION,
-                        BuiltInStories.SCENE_FOREST,
+                        RainyBookstoreStory.SCENE_FOREST,
                         NOW,
-                        expectedFrom = BuiltInStories.SCENE_FOREST,
+                        expectedFrom = RainyBookstoreStory.SCENE_FOREST,
                     ),
                 )
             val offPath =
                 repository.transition(
                     SceneTransitionWrite(
                         CONVERSATION,
-                        BuiltInStories.SCENE_FOREST,
+                        RainyBookstoreStory.SCENE_FOREST,
                         NOW,
                         anchorMessageId = 99,
                     ),
@@ -140,28 +141,28 @@ class PlayRepositoryTest {
             dao.insert(
                 entry(
                     kind = "scene",
-                    path = BuiltInStories.SCENE_FOREST,
-                    value = BuiltInStories.SCENE_BOOKSTORE,
+                    path = RainyBookstoreStory.SCENE_FOREST,
+                    value = RainyBookstoreStory.SCENE_BOOKSTORE,
                     anchor = 2,
                 ),
             )
-            dao.insert(entry(kind = "cell", path = BuiltInStories.KEY_VIGOR, value = "65", anchor = 2))
+            dao.insert(entry(kind = "cell", path = RainyBookstoreStory.KEY_VIGOR, value = "65", anchor = 2))
 
             val scene = repository.scene(CONVERSATION)
             val cells = repository.cells(CONVERSATION)
 
             assertNotNull(scene.conflict)
             assertNull(scene.sceneLabel)
-            assertEquals("65", cells.first { it.path == BuiltInStories.KEY_VIGOR }.value)
+            assertEquals("65", cells.first { it.path == RainyBookstoreStory.KEY_VIGOR }.value)
         }
 
     @Test
     fun cellsAndChecksAreScopedToTheirOwnBranchAndRootBaselineIsShared() =
         runTest {
             paths.path = emptyList()
-            repository.saveCell(cellWrite(BuiltInStories.KEY_VIGOR, "80"))
+            repository.saveCell(cellWrite(RainyBookstoreStory.KEY_VIGOR, "80"))
             paths.path = listOf(1, 2)
-            repository.saveCell(cellWrite(BuiltInStories.KEY_VIGOR, "70"))
+            repository.saveCell(cellWrite(RainyBookstoreStory.KEY_VIGOR, "70"))
             repository.saveCheck(checkWrite("体力 80 改为 70。"))
             repository.saveCheck(checkWrite("线索已记下。"))
 
@@ -169,7 +170,7 @@ class PlayRepositoryTest {
             assertEquals(listOf("体力 80 改为 70。", "线索已记下。"), repository.pendingChecks(CONVERSATION).map { it.changes })
 
             paths.path = listOf(1, 3)
-            repository.saveCell(cellWrite(BuiltInStories.KEY_VIGOR, "60"))
+            repository.saveCell(cellWrite(RainyBookstoreStory.KEY_VIGOR, "60"))
             assertEquals("60", repository.cells(CONVERSATION).single().value)
             assertTrue(repository.pendingChecks(CONVERSATION).isEmpty())
 

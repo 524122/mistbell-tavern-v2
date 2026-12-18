@@ -5,7 +5,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.mistbell.tavern.capability.SkillCheck
 import com.mistbell.tavern.capability.scene.ActionResolver
 import com.mistbell.tavern.capability.scene.ActionSeed
-import com.mistbell.tavern.capability.scene.BuiltInStories
 import com.mistbell.tavern.capability.scene.CheckSpec
 import com.mistbell.tavern.capability.scene.SceneTransitionResult
 import com.mistbell.tavern.capability.scene.SceneTransitionWrite
@@ -23,6 +22,8 @@ import com.mistbell.tavern.data.repository.RoomTransactionRunner
 import com.mistbell.tavern.host.ActionExecution
 import com.mistbell.tavern.host.ActionExecutor
 import com.mistbell.tavern.host.ActionRequest
+import com.mistbell.tavern.story.BuiltInStories
+import com.mistbell.tavern.story.RainyBookstoreStory
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,7 +45,7 @@ class ActionSettlementTest {
     fun failedSettlementRollsBackAndRetrySucceedsWithTheSameToken() =
         runBlocking {
             onDatabase { database ->
-                val story = BuiltInStories.rainyBookstore
+                val story = RainyBookstoreStory.definition
                 val conversationId = seedConversation(database)
                 val repo = repository(database)
                 repo.bindStory(conversationId, story.binding(), NOW)
@@ -59,17 +60,17 @@ class ActionSettlementTest {
                     repo.transition(
                         SceneTransitionWrite(
                             conversationId = conversationId,
-                            toScene = BuiltInStories.SCENE_FOREST,
+                            toScene = RainyBookstoreStory.SCENE_FOREST,
                             now = NOW,
-                            expectedFrom = BuiltInStories.SCENE_BOOKSTORE,
-                            actionId = BuiltInStories.ACTION_ENTER_FOREST,
+                            expectedFrom = RainyBookstoreStory.SCENE_BOOKSTORE,
+                            actionId = RainyBookstoreStory.ACTION_ENTER_FOREST,
                         ),
                     )
                 assertTrue(moved is SceneTransitionResult.Applied)
                 advanceToFailure(chat, conversationId)
                 val offer =
                     ActionResolver.offers(repository(database).read(conversationId))
-                        .first { it.actionId == BuiltInStories.ACTION_READ_TRACKS }
+                        .first { it.actionId == RainyBookstoreStory.ACTION_READ_TRACKS }
 
                 val leafBefore = chat.conversation(conversationId)?.activeLeafMessageId
                 val messagesBefore = chat.listMessages(conversationId).size
@@ -94,7 +95,7 @@ class ActionSettlementTest {
                 val afterFailure = repository(database).read(conversationId)
                 assertTrue(afterFailure.cells.isEmpty())
                 assertTrue(afterFailure.pendingChecks.isEmpty())
-                assertEquals(BuiltInStories.SCENE_FOREST, afterFailure.scene.sceneId)
+                assertEquals(RainyBookstoreStory.SCENE_FOREST, afterFailure.scene.sceneId)
 
                 val retry =
                     ActionExecutor(
@@ -112,14 +113,14 @@ class ActionSettlementTest {
                 assertEquals(
                     "75",
                     repository(database).cells(conversationId)
-                        .first { it.path == BuiltInStories.KEY_VIGOR }.value,
+                        .first { it.path == RainyBookstoreStory.KEY_VIGOR }.value,
                 )
                 assertEquals(
-                    BuiltInStories.SCENE_FOREST,
+                    RainyBookstoreStory.SCENE_FOREST,
                     repository(database).read(conversationId).scene.sceneId,
                 )
                 val record = database.playDao().list(conversationId).single { it.kind == "action" }
-                assertEquals(BuiltInStories.ACTION_READ_TRACKS, record.path)
+                assertEquals(RainyBookstoreStory.ACTION_READ_TRACKS, record.path)
                 assertEquals(applied.actionMessageId, record.anchorMessageId)
                 assertEquals(chat.conversation(conversationId)?.activeLeafMessageId, applied.actionMessageId)
 
@@ -134,13 +135,13 @@ class ActionSettlementTest {
                 val otherBranch = repository(database).read(conversationId)
                 assertTrue(otherBranch.cells.isEmpty())
                 assertTrue(otherBranch.pendingChecks.isEmpty())
-                assertEquals(BuiltInStories.SCENE_FOREST, otherBranch.scene.sceneId)
+                assertEquals(RainyBookstoreStory.SCENE_FOREST, otherBranch.scene.sceneId)
 
                 database.conversationDao().setLeaf(conversationId, applied.actionMessageId, NOW + 2)
                 val restored = repository(database).read(conversationId)
                 assertEquals(
                     "75",
-                    restored.cells.first { it.path == BuiltInStories.KEY_VIGOR }.value,
+                    restored.cells.first { it.path == RainyBookstoreStory.KEY_VIGOR }.value,
                 )
                 assertEquals(1, restored.pendingChecks.size)
             }
@@ -150,31 +151,31 @@ class ActionSettlementTest {
     fun movingBackToTheBookstoreKeepsTheClueAndDropsForestActions() =
         runBlocking {
             onDatabase { database ->
-                val story = BuiltInStories.rainyBookstore
+                val story = RainyBookstoreStory.definition
                 val conversationId = seedConversation(database)
                 val repo = repository(database)
                 repo.bindStory(conversationId, story.binding(), NOW)
                 val chat = chat(database)
                 val executor = ActionExecutor(chat, repo, RoomActionRecorder(database.playDao())) { NOW }
 
-                settle(database, executor, conversationId, BuiltInStories.ACTION_LOOK_LEDGER)
-                settle(database, executor, conversationId, BuiltInStories.ACTION_ENTER_FOREST)
+                settle(database, executor, conversationId, RainyBookstoreStory.ACTION_LOOK_LEDGER)
+                settle(database, executor, conversationId, RainyBookstoreStory.ACTION_ENTER_FOREST)
                 val forest = repository(database).read(conversationId)
-                assertEquals(BuiltInStories.SCENE_FOREST, forest.scene.sceneId)
+                assertEquals(RainyBookstoreStory.SCENE_FOREST, forest.scene.sceneId)
                 assertTrue(
-                    ActionResolver.offers(forest).any { it.actionId == BuiltInStories.ACTION_READ_TRACKS },
+                    ActionResolver.offers(forest).any { it.actionId == RainyBookstoreStory.ACTION_READ_TRACKS },
                 )
-                settle(database, executor, conversationId, BuiltInStories.ACTION_RETURN_BOOKSTORE)
+                settle(database, executor, conversationId, RainyBookstoreStory.ACTION_RETURN_BOOKSTORE)
 
                 val back = repository(database).read(conversationId)
-                assertEquals(BuiltInStories.SCENE_BOOKSTORE, back.scene.sceneId)
+                assertEquals(RainyBookstoreStory.SCENE_BOOKSTORE, back.scene.sceneId)
                 assertEquals(
-                    listOf(BuiltInStories.ACTION_ENTER_FOREST),
+                    listOf(RainyBookstoreStory.ACTION_ENTER_FOREST),
                     ActionResolver.offers(back).map { it.actionId },
                 )
                 assertEquals(
                     "true",
-                    back.cells.first { it.path == BuiltInStories.KEY_CLUE_BELL }.value,
+                    back.cells.first { it.path == RainyBookstoreStory.KEY_CLUE_BELL }.value,
                 )
                 assertEquals(
                     3,
@@ -204,12 +205,12 @@ class ActionSettlementTest {
         chat: ChatRepository,
         conversationId: Long,
     ) {
-        val keys = BuiltInStories.rainyBookstore.keys
-        val spec = CheckSpec(BuiltInStories.KEY_VIGOR, BuiltInStories.CHECK_DIFFICULTY)
+        val keys = RainyBookstoreStory.definition.keys
+        val spec = CheckSpec(RainyBookstoreStory.KEY_VIGOR, RainyBookstoreStory.CHECK_DIFFICULTY)
         var guard = 0
         while (guard < 100) {
             val nextId = (chat.listMessages(conversationId).maxOfOrNull { it.id } ?: 0L) + 1L
-            val seed = ActionSeed.of(conversationId, nextId, BuiltInStories.ACTION_READ_TRACKS)
+            val seed = ActionSeed.of(conversationId, nextId, RainyBookstoreStory.ACTION_READ_TRACKS)
             val roll = SkillCheck.roll(emptyList(), keys, seed, spec)
             if (!roll.success) return
             chat.appendMessage(
@@ -238,6 +239,7 @@ class ActionSettlementTest {
             dao,
             ChatPlayPaths(database.conversationDao(), database.messageDao()),
             RoomTransactionRunner(database),
+            BuiltInStories,
         )
 
     private suspend fun seedConversation(database: AppDatabase): Long {

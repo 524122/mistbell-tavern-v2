@@ -1,10 +1,11 @@
 # 场景与行动规则设计
 
-- 状态：设计稿；阶段 4 已按本文实现场景状态与恢复（故事绑定、锚点事件与路径折叠、多待叙述判定、场景名展示），阶段 5 已实现规则行动的定义、展示、结算、叙述与恢复（行动行、令牌过期复核、隐藏信息保护）
+- 状态：设计稿；阶段 4 已按本文实现场景状态与恢复（故事绑定、锚点事件与路径折叠、多待叙述判定、场景名展示），阶段 5 已实现规则行动的定义、展示、结算、叙述与恢复（行动行、令牌过期复核、隐藏信息保护），阶段 6 已把故事内容与规则定义移入独立内容包并补齐内置故事入口与纯聊天对照《代班看店》
 - 日期：2026-12-18
-- 分支：`docs/scene-action-design`（设计）；`feat/scene-state`（阶段 4 实现）；`feat/contextual-actions`（阶段 5 实现）
+- 分支：`docs/scene-action-design`（设计）；`feat/scene-state`（阶段 4 实现）；`feat/contextual-actions`（阶段 5 实现）；`feat/story-demo`（阶段 6 实现）
 - 阶段 4 验收记录：[2026-12-18 场景状态与恢复](../qa/2026-12-18-scene-state.md)
 - 阶段 5 验收记录：[2026-12-18 场景行动与执行](../qa/2026-12-18-scene-actions.md)
+- 阶段 6 验收记录：[2026-12-18 示范故事与入口](../qa/2026-12-18-story-demo.md)
 - 范围：宿主内置的场景与行动规则、状态归属、执行边界与旧会话迁移；先用原创示范故事《雨夜书店》验证一套明确定义
 - 相关：ADR-0005（可玩性方向与状态模型边界）、ADR-0002（回合账本）、ADR-0003（扩展边界）、ADR-0004（增量吸收）、[故事内交互设计原则](story-experience.md)、[玩法评测口径](playability-eval.md)、[回合账本设计](turn-ledger.md)
 - 现状依据：`capability/StateBook.kt`、`capability/SkillCheck.kt`、`capability/BuiltInPlay.kt`、`capability/StateContributor.kt`、`host/PlayActions.kt`、`host/CheckNarration.kt`、`host/TurnRunner.kt`、`data/play/PlayStore.kt`、`data/repository/PlayRepository.kt`、`data/story/StoryOptions.kt`、`data/chat/ActivePath.kt`、`ui/chat/ChatViewModel.kt`、`ui/chat/StorySurface.kt`
@@ -489,6 +490,14 @@ data class ActionResult(
 - 行动叙述：`TurnRunner.narrate(NarrateRequest)` 先确认行动消息仍是活跃叶末尾，否则返回固定错误 `ACTION_MOVED`「这个行动已经不在当前分支的末尾，已刷新。」；随后以行动消息为锚发起 MAIN 流式叙述：装配时剔除该行动消息再把行动文案作为「本轮输入」注入，历史里只出现一次；跳过 `PERSIST_USER`（行动消息已在结算事务落库）；有判定时注入待叙述结果句与 `[[check:id]]` 占位符，`CheckNarration` 保证结果句恰好一次，模型漏写时由宿主补在正文末尾并记 `ack`。请求失败或取消保留待叙述判定，可重试叙述且不会新增行动消息或重复扣费；半截回复已落库成为新叶时，续讲走下一轮普通 `send`，不再调 `narrate`，也不重写结果句。
 - 界面与流程：`ActionBar` 位于输入框上方、可横向滚动，按钮两行显示动作与公开风险；没有行动时不占高度。`ChatActionFlow` 在结算后刷新：`Applied` 显示明确揭示的短句「已发现：…」，`Rejected` 显示过期提示，`Failed` 显示错误；叙述失败或仍有待叙述判定时提示「结果已保留，可继续故事。」。`settling`/`sending` 期间禁用行动按钮，正文与输入草稿保留，`ChatViewModel.act` 防重入；`CharacterBackfill` 拆出世界书回填，让 ViewModel 停在函数数阈值内。
 - 测试与验收：JVM 新增 `SceneResolverTest`、`ActionExecutorTest`、`ActionNarrationTest`，扩展 `BuiltInStoriesTest`、`PlayActionsTest`、`PlayCopyTest`、`StatePromptTest`、`ChatViewModelPlayTest`、`TurnRunnerMemoryTest`；设备侧新增 `ActionSettlementTest`（真实 Room：失败回滚与重试、令牌拒绝、分支切换、返回书店保留线索）。模拟器实测画面、假端点请求体与库内记录见阶段 5 验收记录。
+
+## 阶段 6 实现说明（2026-12-18）
+
+- 内容与通用代码分离：新增 `app/src/main/java/com/mistbell/tavern/story/`。`BuiltInStory` 描述一个内置故事条目（key、标题、简介、人物卡与可选 `StoryDefinition`）；`RainyBookstoreStory` 收纳《雨夜书店》的全部文案、人物卡（林岚，首句「要买书，还是躲雨？」）与 v1 规则定义，摘要保持 `3e1c4b7e0fee87907506a670cd445434c847d17148cf7da32866ea0daab97363`；`ShiftCoverStory` 是 `definition = null` 的纯聊天对照卡《代班看店》；`BuiltInStories` 只实现 `StoryCatalog`（`entries` 与按 `id + version + digest` 的 `find`）。原 `capability/scene/BuiltInStories.kt` 移入该包后删除。
+- 数据层注入：`PlayRepository` 构造必须注入 `StoryCatalog`，生产由 `AppContainer` 传 `BuiltInStories`；数据层不再默认引用某一部具体故事。**未改表结构**：仍为 Room v9，没有 v10 迁移。
+- 宿主入口：新增 `data/repository/StoryLauncher.kt`（`StoryOpener` / `StoryLauncher`）。只有玩家在角色列表点「开始」才在事务内按 settings 标记 `builtin_story.<key>` 找回或创建内置角色、创建或复用会话，并在条目有规则定义时调用 `play.bindStory` 写入绑定；重复进入复用同一角色与会话、不重置进度，`bindStory` 按 `INSERT IGNORE` 只写一次；标记指向已删角色时重建；未知 key 抛错且不写入；`代班看店` 不写绑定、不落场景/状态/行动。
+- 界面：角色列表欢迎区下新增「内置故事」两张卡片（标题、简介、「开始」），由 `CharacterListViewModel.storyGateway` 暴露条目并处理打开失败；不出现玩法开关。`CharacterListViewModel` 新增 `storyGateway` 参数（`awaitImportReady` 仍为最后一个参数），`ImportKillTest` 改用具名参数 `awaitImportReady = container::awaitImportRecovery`。
+- 测试：`BuiltInStoriesTest` 随内容包迁移；新增 `StoryLauncherTest`（假 DAO：首次创建与绑定、重复进入复用、纯聊天无绑定、失效标记重建、未知 key）与设备侧 `DemoStoryFlowTest`（真实 Room：入口开场白只写一次、线索/森林成败/返回书店/分支隔离/关库重开，以及代班看店纯聊天无绑定无玩法记录）。八步模拟器实测与代班看店对照结论见阶段 6 验收记录；真实模型记忆与履约/失约反馈留待阶段 7。
 
 ## 附：本文回答的六个问题
 

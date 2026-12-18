@@ -1,19 +1,32 @@
-package com.mistbell.tavern.capability.scene
+package com.mistbell.tavern.story
 
 import com.mistbell.tavern.capability.StateKey
 import com.mistbell.tavern.capability.StateType
 import com.mistbell.tavern.capability.StateVisibility
 import com.mistbell.tavern.capability.StateWriter
+import com.mistbell.tavern.capability.scene.ActionOutcome
+import com.mistbell.tavern.capability.scene.CheckSpec
+import com.mistbell.tavern.capability.scene.ConditionOp
+import com.mistbell.tavern.capability.scene.SceneAction
+import com.mistbell.tavern.capability.scene.SceneDefinition
+import com.mistbell.tavern.capability.scene.StateCondition
+import com.mistbell.tavern.capability.scene.StateEffect
+import com.mistbell.tavern.capability.scene.StoryDefinition
+import com.mistbell.tavern.data.interop.CharacterCard
 
 /**
- * 宿主内置的故事定义。
+ * 原创示范故事《雨夜书店》的内容与规则定义。
  *
- * 第一份是原创示范故事《雨夜书店》：阶段 4 验证场景与路径恢复，阶段 5 接入规则行动，
- * 数值与完整情节在阶段 6 随故事定稿。规则只在这里，卡与扩展都不能声明。
+ * 这里只放这一部作品自己的文案、人物卡、场景与行动；通用结算、提示词、记忆和网络都在各自包里。
+ * 改效果语义要升 VERSION；只改人物卡文案不会改变故事摘要。
+ * 旧版本会话仍按绑定的版本与摘要解释，宿主不静默改写。
  */
-object BuiltInStories : StoryCatalog {
-    const val RAINY_BOOKSTORE_ID = "builtin.rainy-bookstore"
-    const val RAINY_BOOKSTORE_VERSION = 1
+object RainyBookstoreStory {
+    const val KEY = "rainy_bookstore"
+    const val TITLE = "雨夜书店"
+    const val BLURB = "雨夜里的旧书店。林岚问你要买书，还是躲雨；柜台上摊着旧账本，后门外是森林。"
+    const val ID = "builtin.rainy-bookstore"
+    const val VERSION = 1
     const val SCENE_BOOKSTORE = "bookstore"
     const val SCENE_FOREST = "forest"
     const val KEY_VIGOR = "vigor"
@@ -31,10 +44,23 @@ object BuiltInStories : StoryCatalog {
     const val ACTION_FOLLOW_STREAM = "forest.follow_stream"
     const val ACTION_RETURN_BOOKSTORE = "forest.return_bookstore"
 
-    val rainyBookstore: StoryDefinition =
+    val card: CharacterCard =
+        CharacterCard(
+            name = "林岚",
+            description =
+                "雾港旧书店的店主。她总在傍晚点起柜台后的灯，把旧账本摊在手边，记账时一丝不苟。" +
+                    "有人说书店后门的岔路通向林子，雨夜能听见远处的钟声。",
+            personality = "温和却话少，对书和账本很认真；不喜欢把话说满，也不替别人做决定。",
+            scenario = "雨夜，旧书店还没打烊。柜台上摊着旧账本，后门外是通往森林的岔路。",
+            firstMessage = "「要买书，还是躲雨？」",
+            exampleMessage = "{{user}}：我来躲雨。\n{{char}}：……那先把伞收起来吧。柜台上有本旧账本，想看就看。",
+            tags = listOf(TITLE, "场景行动"),
+        )
+
+    val definition: StoryDefinition =
         StoryDefinition.create(
-            id = RAINY_BOOKSTORE_ID,
-            version = RAINY_BOOKSTORE_VERSION,
+            id = ID,
+            version = VERSION,
             initialScene = SCENE_BOOKSTORE,
             keys =
                 listOf(
@@ -140,11 +166,6 @@ object BuiltInStories : StoryCatalog {
                 ),
         )
 
-    private val all = listOf(rainyBookstore)
-
-    override fun find(binding: StoryBinding): StoryDefinition? {
-        return all.firstOrNull { story ->
-            story.id == binding.storyId && story.version == binding.version && story.digest == binding.digest
-        }
-    }
+    val entry: BuiltInStory =
+        BuiltInStory(key = KEY, title = TITLE, blurb = BLURB, card = card, definition = definition)
 }
