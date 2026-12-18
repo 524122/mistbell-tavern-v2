@@ -3,6 +3,7 @@ package com.mistbell.tavern.data.repository
 import com.mistbell.tavern.capability.BuiltInPlay
 import com.mistbell.tavern.capability.StateBook
 import com.mistbell.tavern.capability.StoredCheck
+import com.mistbell.tavern.capability.confirmablePublicKeys
 import com.mistbell.tavern.capability.scene.FoldedPlay
 import com.mistbell.tavern.capability.scene.PlayEventKind
 import com.mistbell.tavern.capability.scene.PlayLogEvent
@@ -174,8 +175,18 @@ internal fun sceneOf(
 ): SceneState {
     return when {
         stored == null -> SceneState()
-        definition == null -> SceneState(binding = stored, conflict = STORY_UNAVAILABLE)
-        folded.conflict != null -> SceneState(binding = stored, conflict = folded.conflict, keys = definition.keys)
+        definition == null ->
+            SceneState(
+                binding = stored,
+                conflict = STORY_UNAVAILABLE,
+                keys = confirmablePublicKeys(folded.cells),
+            )
+        folded.conflict != null ->
+            SceneState(
+                binding = stored,
+                conflict = folded.conflict,
+                keys = confirmablePublicKeys(folded.cells, definition.keys),
+            )
         else -> SceneState(stored, folded.sceneId, folded.sceneLabel, null, definition.keys)
     }
 }

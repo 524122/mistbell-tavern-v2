@@ -42,7 +42,7 @@ data class StoredCheck(
  * 由一次路径折叠结果决定这一轮提示词带什么。
  *
  * 绑定故事且场景可判定：带场景名、故事定义的键与全部未叙述判定，旧开关关着也带。
- * 绑定存在但场景冲突或版本不可用：不猜场景，只按原样交出已有状态与判定。
+ * 绑定存在但场景冲突或版本不可用：不猜场景。键表只含已保存且能确认公开的格子，不补默认属性。待叙述判定照常交出。
  * 旧会话玩法开着：按旧语义注入内置状态表；只挂着判定时只讲判定，不补默认状态。
  */
 fun playPromptOf(
@@ -81,5 +81,24 @@ fun playPromptOf(
             )
         pending.isNotEmpty() -> PlayPrompt(checks = pending, include = true, includeState = false, keys = scene.keys)
         else -> PlayPrompt()
+    }
+}
+
+/**
+ * 场景对不上或故事定义不可用时，只留下目录里能确认对模型公开、而且已经写过的键。
+ *
+ * 认不出的路径、只给玩家看的键、还没写过的键，都留在本地，不进提示词，也不用默认值顶上。
+ * [catalog] 默认是内置表；故事定义还在时传入它自己的键表，仍然不补没写过的默认值。
+ */
+fun confirmablePublicKeys(
+    cells: List<StateCell>,
+    catalog: List<StateKey> = BuiltInPlay.keys,
+): List<StateKey> {
+    val saved = cells.filter { !it.retired }.associateBy { it.path }
+    return catalog.filter { key ->
+        val cell = saved[key.path]
+        cell != null &&
+            key.visibility == StateVisibility.MODEL &&
+            (!key.hiddenUntilRevealed || cell.value != key.defaultValue)
     }
 }
