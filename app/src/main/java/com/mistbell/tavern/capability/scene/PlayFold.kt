@@ -1,6 +1,7 @@
 package com.mistbell.tavern.capability.scene
 
 import com.mistbell.tavern.capability.BuiltInPlay
+import com.mistbell.tavern.capability.PlayRecord
 import com.mistbell.tavern.capability.StateCell
 import com.mistbell.tavern.capability.StateKey
 import com.mistbell.tavern.capability.StoredCheck
@@ -51,6 +52,13 @@ data class PlaySnapshot(
     val definition: StoryDefinition? = null,
     val activeLeafId: Long? = null,
     val revision: Long = 0L,
+    /**
+     * 活跃路径上的玩法事实，按发生的顺序。
+     *
+     * 经历、状态变化与判定历史读的是这一份：只包含当前路径上的事实，
+     * 换到另一条分支后，那条路径的行动与状态变化不会出现。
+     */
+    val records: List<PlayRecord> = emptyList(),
 )
 
 /** 折叠结果。仓库在外面套上绑定与键表，变成 [PlaySnapshot]。 */
