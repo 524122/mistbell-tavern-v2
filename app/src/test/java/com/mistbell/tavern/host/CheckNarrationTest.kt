@@ -237,6 +237,53 @@ class CheckNarrationTest {
         assertEquals(1, Regex(Regex.escape(SkillCheck.prose(first))).findAll(partial).count())
     }
 
+    /** 选项块写到一半就停：占位符在玩家看不见的后半段，不能确认，可见正文里也没有结果句。 */
+    @Test
+    fun anInterruptedOptionsBlockDoesNotConfirmTheHiddenToken() {
+        val first = check(id = 30L)
+        val raw = "你推开了书店的大门。\n\n" + StoryOptions.OPEN + "\n- [[check:30]]"
+        val partial = CheckNarration.partial(raw, listOf(first))
+        val visible = StoryOptions.parse(partial).prose
+        val covered = CheckNarration.coveredIds(raw, listOf(first), appendMissing = false)
+
+        assertTrue(covered.isEmpty())
+        assertFalse(visible.contains(SkillCheck.prose(first)))
+        assertFalse(visible.contains("[[check:"))
+        assertFalse(visible.contains(StoryOptions.OPEN))
+    }
+
+    /** 选项块没有结束标记，这一轮却正常结束：补上的结果句要落在看得见的正文里，并据此确认。 */
+    @Test
+    fun aMissingOptionsFencePutsAppendedSentencesInTheVisibleProse() {
+        val first = check(id = 30L, changes = "体力 80 改为 75。")
+        val second = check(id = 31L, changes = "线索已记下。")
+        val raw = "你推开了书店的大门。\n\n" + StoryOptions.OPEN + "\n- [[check:30]]"
+        val settled = CheckNarration.settle(raw, listOf(first, second))
+        val visible = StoryOptions.parse(settled).prose
+        val covered = CheckNarration.coveredIds(raw, listOf(first, second), appendMissing = true)
+
+        assertEquals(setOf(30L, 31L), covered)
+        assertTrue(visible.contains(SkillCheck.prose(first)))
+        assertTrue(visible.contains(SkillCheck.prose(second)))
+        assertFalse(visible.contains(StoryOptions.OPEN))
+    }
+
+    /** 选项块格式不对：补句同样写进可见正文，不藏在坏块后面。 */
+    @Test
+    fun aMalformedOptionsBlockStillShowsTheAppendedSentences() {
+        val first = check(id = 30L, changes = "体力 80 改为 75。")
+        val second = check(id = 31L, changes = "线索已记下。")
+        val raw = "你推开了书店的大门。\n\n" + StoryOptions.OPEN + "\n坏了\n" + FENCE
+        val settled = CheckNarration.settle(raw, listOf(first, second))
+        val visible = StoryOptions.parse(settled).prose
+        val covered = CheckNarration.coveredIds(raw, listOf(first, second), appendMissing = true)
+
+        assertEquals(setOf(30L, 31L), covered)
+        assertTrue(visible.contains(SkillCheck.prose(first)))
+        assertTrue(visible.contains(SkillCheck.prose(second)))
+        assertFalse(visible.contains(StoryOptions.OPEN))
+    }
+
     private fun token(): String = SkillCheck.token(check())
 
     private fun sentence(): String = SkillCheck.prose(check())
