@@ -36,7 +36,7 @@ internal fun ChatTopBar(
         },
         navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
         actions = {
-            ChatOverflow(state.memories.size, panels, onPanels)
+            ChatOverflow(state.branchMemories().size, panels, onPanels)
         },
     )
 }

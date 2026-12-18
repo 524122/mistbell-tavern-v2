@@ -40,7 +40,22 @@ data class SendRequest(
     val text: String,
     /** 非空时表示这是已落库行动消息的后续叙述：不追加用户消息，也不重跑结算。 */
     val actionMessageId: Long? = null,
-)
+    /**
+     * 非空时表示重新生成：沿用这条用户消息，不追加新消息。
+     *
+     * 叶节点要先退到这条消息上，新回复才会挂在它下面，成为旧回复的兄弟分支。
+     * 旧回复留在库里，玩家随时能切回去。
+     */
+    val regenerateFromMessageId: Long? = null,
+) {
+    /**
+     * 这一轮沿用哪条已落库的用户消息。
+     *
+     * 行动叙述与重新生成都复用库里那句话：不再写一条新的用户消息。
+     */
+    val existingUserId: Long
+        get() = actionMessageId ?: regenerateFromMessageId ?: 0L
+}
 
 /** 行动叙述请求。行动消息已经在库里并位于活跃叶末尾。 */
 data class NarrateRequest(
@@ -112,7 +127,7 @@ class TurnRunner(
         onExtracted: suspend () -> Unit = {},
         onPartial: (String) -> Unit,
     ): SendOutcome {
-        val existingUserId = request.actionMessageId ?: 0L
+        val existingUserId = request.existingUserId
         var draft: Draft? = null
         var failure: Throwable? = null
         try {
@@ -315,6 +330,8 @@ class TurnRunner(
         val enabled =
             draft.userId != 0L &&
                 !draft.enqueued &&
+                // 重新生成不重新抽取：这一轮的事实已经抽过一次，再抽一遍会写重。
+                draft.request.regenerateFromMessageId == null &&
                 MemorySwitch.on(host.chat.conversation(draft.request.conversationId)?.memoryEnabled)
         val messages = if (enabled) host.chat.listActivePath(draft.request.conversationId) else emptyList()
         val batch = if (enabled) ExtractBatch.latest(messages) else null
@@ -337,7 +354,9 @@ class TurnRunner(
     ): Assembled {
         val active = host.chat.listActivePath(request.conversationId)
         val last = active.lastOrNull()
-        if (existingUserId != 0L && last?.id != existingUserId) error(ACTION_MOVED)
+        if (existingUserId != 0L && last?.id != existingUserId) {
+            error(if (request.regenerateFromMessageId != null) REGENERATE_MOVED else ACTION_MOVED)
+        }
         val history = if (existingUserId != 0L) active.dropLast(1) else active
         val input = if (existingUserId != 0L) last?.content.orEmpty() else request.text
         val conversation = host.chat.conversation(request.conversationId)
@@ -450,5 +469,6 @@ class TurnRunner(
         const val NO_KEY = "这个提供商还没有填 API key。"
         const val DONE = "done"
         const val ACTION_MOVED = "这个行动已经不在当前分支的末尾，已刷新。"
+        const val REGENERATE_MOVED = "这句话已经不在当前分支的末尾，已刷新。"
     }
 }

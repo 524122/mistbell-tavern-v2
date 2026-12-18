@@ -76,21 +76,21 @@ fun ChatScreen(
                 },
         )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showTrace by remember { mutableStateOf(false) }
-    var showMemory by remember { mutableStateOf(false) }
+    val panels = remember { ChatPanelsState() }
     val surface = storySurface(state.playRows, state.checkPending, state.playNotice, state.sceneLabel)
+    val choose: (String) -> Unit = { label ->
+        viewModel.onInputChange(label)
+        viewModel.send()
+    }
     LaunchedEffect(characterId) { viewModel.load(characterId) }
 
     Scaffold(
         topBar = {
             ChatTopBar(
                 state = state,
-                panels = OpenPanels(showMemory, showTrace),
+                panels = panels.open(),
                 onBack = onBack,
-                onPanels = { next ->
-                    showMemory = next.memory
-                    showTrace = next.trace
-                },
+                onPanels = panels::pick,
             )
         },
     ) { padding ->
@@ -102,22 +102,14 @@ fun ChatScreen(
             // 输入栏放在可挤压区外面：键盘、玩法条和面板同时在场时，
             // 消息区可以被压矮，但输入栏永远留在屏幕里。
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                val panelOpen = showMemory || showTrace
+                val panelOpen = panels.any()
                 val budget =
                     chatBudget(maxHeight, surface.showConsequences, panelOpen, state.error != null, keyboardOpen())
                 Column(modifier = Modifier.fillMaxSize()) {
                     StoryChrome(surface, state, viewModel, budget.hud)
-                    MessageList(
-                        state = state,
-                        onChoose = { label ->
-                            viewModel.onInputChange(label)
-                            viewModel.send()
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                    MessageList(state = state, onChoose = choose, modifier = Modifier.weight(1f))
                     state.error?.let { ErrorBanner(it) }
-                    if (showMemory) MemoryPanel(state.memories, viewModel::lock, budget.panel)
-                    if (showTrace) TracePanel(state.trace, budget.panel)
+                    ChatPanels(state, viewModel, panels, budget.panel)
                 }
             }
             ActionBar(
@@ -125,6 +117,7 @@ fun ChatScreen(
                 enabled = !state.settling && !state.sending,
                 onAct = viewModel::act,
             )
+            BranchControls(state, panels)
             InputBar(state = state, viewModel = viewModel)
         }
     }
@@ -311,7 +304,7 @@ private fun ErrorBanner(message: String) {
 }
 
 @Composable
-private fun MemoryPanel(
+internal fun MemoryPanel(
     memories: List<MemoryFact>,
     onLock: (Long) -> Unit,
     maxHeight: Dp,
@@ -355,7 +348,7 @@ private fun MemoryPanel(
 }
 
 @Composable
-private fun TracePanel(
+internal fun TracePanel(
     trace: InjectionTrace?,
     maxHeight: Dp,
 ) {

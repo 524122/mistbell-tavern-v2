@@ -8,9 +8,11 @@ import com.mistbell.tavern.capability.PlaySheet
 import com.mistbell.tavern.capability.scene.ActionOffer
 import com.mistbell.tavern.capability.scene.ActionResolver
 import com.mistbell.tavern.core.Phase
+import com.mistbell.tavern.data.chat.BranchPoint
 import com.mistbell.tavern.data.interop.CardParser
 import com.mistbell.tavern.data.interop.CharacterCard
 import com.mistbell.tavern.data.local.entity.MessageEntity
+import com.mistbell.tavern.data.memory.BranchFacts
 import com.mistbell.tavern.data.memory.FactStatus
 import com.mistbell.tavern.data.memory.MemoryFact
 import com.mistbell.tavern.data.prompt.InjectionTrace
@@ -39,7 +41,14 @@ import kotlinx.coroutines.launch
  */
 data class ChatUiState(
     val characterName: String = "",
+    /** 当前分支上的消息，从根到活跃叶。别的分支不在消息区里。 */
     val messages: List<MessageEntity> = emptyList(),
+    /** 当前路径上的分叉点：这些地方还有别的路可以走。 */
+    val branchPoints: List<BranchPoint> = emptyList(),
+    /** 末尾是角色回复时，可以重新生成一次。 */
+    val canRegenerate: Boolean = false,
+    /** 分支操作的结果提示：已经切过去了、已经回到选择点之前了。 */
+    val branchNotice: String? = null,
     val memories: List<MemoryFact> = emptyList(),
     val playRows: List<PlayRow> = emptyList(),
     /** 当前路径解析出的场景名；没有绑定故事或场景冲突时为空，不猜也不补。 */
@@ -61,6 +70,17 @@ data class ChatUiState(
 ) {
     /** 准备好之前发送按钮不可用。页面和测试都看 [ready]，避免抢在开场白前面。 */
     fun sendEnabled(): Boolean = ready
+
+    /**
+     * 当前分支上还记得的事。
+     *
+     * 别的分支记住的事，这条路上没发生过，面板上不列。
+     * 事实本身还在库里：切回那条分支，它又该被记起来了。
+     */
+    fun branchMemories(): List<MemoryFact> {
+        val pathIds = messages.map { it.id }.toSet()
+        return memories.filter { BranchFacts.keeps(it.sourceMessageId, pathIds) }
+    }
 }
 
 /**
@@ -82,6 +102,20 @@ class ChatViewModel(
             _state,
             ActionSession({ conversationId }, { loadedCharacterId }, { card }),
             runner,
+            { refreshMemories() },
+        )
+
+    /**
+     * 分支操作：切分支、回到选择点之前、重新生成。
+     *
+     * 放在外面，页面状态机才不超函数数阈值。
+     */
+    internal val branches =
+        ChatBranchFlow(
+            _state,
+            BranchSession({ conversationId }, { loadedCharacterId }, { card }),
+            runner,
+            viewModelScope,
             { refreshMemories() },
         )
 
@@ -110,7 +144,8 @@ class ChatViewModel(
             refreshMemories()
             openTrace()
             runner.host.chat.observeMessages(conversationId).collect { messages ->
-                _state.update { it.copy(messages = messages) }
+                // 消息表变了就重算路径：别的分支不在消息区里，当前这条才是玩家在读的故事。
+                branches.onMessages(messages)
             }
         }
     }
