@@ -12,8 +12,9 @@ import com.mistbell.tavern.data.story.StoryOptions
  * 模型自己把结果句原样抄进正文时宿主不再补：提示词已经把整句给了它，抄一遍是最常见的违规。
  * 这样每个判定在回复里正好出现一次：不会被静默丢弃，也不会被模型改写或复述两遍。
  *
- * 选项块不参与叙述：占位符和抄来的原句都只在正文里算，选项按解析结果重写，
- * 结果句永远不会落进玩家要点的选项里。判定算不算讲过，也只看正文。
+ * 选项块不参与叙述：占位符和抄来的原句都只在玩家看得见的正文里算。
+ * 块没写完或格式不对时，标记后面的内容界面上是藏起来的，不能据此确认判定。
+ * 需要补的结果句写进这段可见正文，不接到坏掉的选项块后面。
  */
 object CheckNarration {
     /** 落库前的最终正文。 */
@@ -26,14 +27,7 @@ object CheckNarration {
         text: String,
         checks: List<StoredCheck>,
     ): String {
-        val active = NarrationText.active(checks)
-        if (active.isEmpty()) return text
-        val parsed = StoryOptions.parse(text)
-        return if (parsed.parsed) {
-            withChoices(NarrationText.renderProse(parsed.prose, active, appendMissing = true), parsed.choices, active)
-        } else {
-            NarrationText.renderProse(text, active, appendMissing = true)
-        }
+        return render(text, checks, appendMissing = true)
     }
 
     /** 流式预览：写完的占位符先换成结果句，半截占位符先藏起来，不补句。 */
@@ -46,14 +40,7 @@ object CheckNarration {
         text: String,
         checks: List<StoredCheck>,
     ): String {
-        val active = NarrationText.active(checks)
-        if (active.isEmpty()) return text
-        val parsed = StoryOptions.parse(text)
-        return if (parsed.parsed) {
-            withChoices(NarrationText.renderProse(parsed.prose, active, appendMissing = false), parsed.choices, active)
-        } else {
-            NarrationText.renderProse(text, active, appendMissing = false)
-        }
+        return render(text, checks, appendMissing = false)
     }
 
     /**
@@ -72,15 +59,50 @@ object CheckNarration {
         checks: List<StoredCheck>,
     ): String = preview(text, checks)
 
-    /** 这段文字的正文里有没有这次判定的结果句。落库后据此决定判定算不算叙述过。 */
+    /**
+     * 原文里哪些判定已经被讲到。确认走这里，不走替换后的正文。
+     *
+     * 占位符带判定 id。抄来的结果句按 id 对上，同一句出现一次只算一条。
+     * 两条结果完全相同的判定，不能因为替换后的文字一样就互相确认。
+     * 只看 [StoryOptions.parse] 切出来的可见正文，和聊天界面同一段。
+     * [appendMissing] 为真时，宿主会把没写到的结果句补进这段可见正文，这些判定也算讲过。
+     */
+    fun coveredIds(
+        text: String,
+        checks: List<StoredCheck>,
+        appendMissing: Boolean,
+    ): Set<Long> {
+        val active = NarrationText.active(checks)
+        val visible = StoryOptions.parse(text).prose
+        return NarrationText.coveredIds(visible, active, appendMissing)
+    }
+
+    /**
+     * 预览、半截落库和完整落库都先切到界面上看得见的正文。
+     *
+     * 选项块只要出现了标记，后面的占位符就不算讲过。解析成功才把选项接回去；
+     * 解析失败就只留可见正文，补句也补在这里。
+     */
+    private fun render(
+        text: String,
+        checks: List<StoredCheck>,
+        appendMissing: Boolean,
+    ): String {
+        val active = NarrationText.active(checks)
+        if (active.isEmpty()) return text
+        val parsed = StoryOptions.parse(text)
+        val prose = NarrationText.renderProse(parsed.prose, active, appendMissing)
+        return if (parsed.parsed) withChoices(prose, parsed.choices, active) else prose
+    }
+
+    /** 这段文字的正文里有没有这次判定的结果句。单条判定的落库检查用；多条相同结果要用 [coveredIds]。 */
     fun narrated(
         text: String,
         check: StoredCheck?,
     ): Boolean {
         val stored = check?.takeIf { it.id > 0L } ?: return false
-        val parsed = StoryOptions.parse(text)
-        // 只看正文：结果句落在选项里不算讲过，玩家要点的那句话里不该有判定叙述。
-        val prose = if (parsed.parsed) parsed.prose else text
+        // 和界面同一段：选项标记后面的内容，解析失败时也看不见，不算讲过。
+        val prose = StoryOptions.parse(text).prose
         return prose.contains(SkillCheck.prose(stored))
     }
 

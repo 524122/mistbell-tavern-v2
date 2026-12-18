@@ -7,7 +7,11 @@ package com.mistbell.tavern.data.repository
  * 真实实现是 [ChatRepository]；纯 JVM 测试用替换路径的假实现验证分支隔离。
  */
 interface PlayPathSource {
-    suspend fun activePathIds(conversationId: Long): List<Long>
+    /**
+     * 根到叶的消息 id。空列表是还没有消息的合法会话。
+     * null 表示路径损坏或无法确定，折叠不能把它当成初始场景。
+     */
+    suspend fun activePathIds(conversationId: Long): List<Long>?
 
     suspend fun activeLeafId(conversationId: Long): Long?
 }

@@ -1,7 +1,14 @@
 package com.mistbell.tavern.capability
 
+import com.mistbell.tavern.capability.scene.FoldedPlay
 import com.mistbell.tavern.capability.scene.PlaySnapshot
 import com.mistbell.tavern.capability.scene.SceneState
+import com.mistbell.tavern.data.interop.CharacterCard
+import com.mistbell.tavern.data.local.entity.MessageEntity
+import com.mistbell.tavern.data.prompt.MacroContext
+import com.mistbell.tavern.data.prompt.PromptBuilder
+import com.mistbell.tavern.data.prompt.PromptRequest
+import com.mistbell.tavern.data.repository.sceneOf
 import com.mistbell.tavern.story.RainyBookstoreStory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,6 +71,82 @@ class PlayPromptOfTest {
         assertTrue(withState.includeState)
         assertEquals(listOf(check), withState.checks)
         assertFalse(empty.include)
+    }
+
+    @Test
+    fun unavailableStoryInjectsOnlySavedPublicCellsAndStillNarratesTheCheck() {
+        val vigor = StateCell(BuiltInPlay.VIGOR, "65")
+        val secret = StateCell("clue.secret", "true")
+        val mark = StateCell(BuiltInPlay.MARK, "true")
+        val scene =
+            sceneOf(
+                stored = story.binding(),
+                definition = null,
+                folded = FoldedPlay(cells = listOf(vigor, secret, mark), pendingChecks = listOf(check)),
+            )
+        val prompt =
+            playPromptOf(
+                PlaySnapshot(scene = scene, cells = listOf(vigor, secret, mark), pendingChecks = listOf(check)),
+                enabled = false,
+            )
+        val text =
+            PromptBuilder.build(
+                PromptRequest(
+                    card = CharacterCard(name = "店员"),
+                    history =
+                        listOf(
+                            MessageEntity(
+                                id = 1,
+                                conversationId = 1,
+                                role = "user",
+                                content = "早",
+                                createdAt = 1,
+                            ),
+                        ),
+                    userInput = "继续",
+                    macros = MacroContext.of(CharacterCard(name = "店员"), "旅人"),
+                    play = prompt,
+                ),
+            ).messages.joinToString("\n") { it.content }
+
+        assertEquals(listOf(BuiltInPlay.VIGOR), prompt.keys.map { it.path })
+        assertTrue(prompt.includeState)
+        assertEquals(listOf(check), prompt.checks)
+        assertNull(prompt.scene)
+        assertTrue(text.contains("体力 65"))
+        assertTrue(text.contains(SkillCheck.prose(check)))
+        assertFalse(text.contains("体力 80"))
+        assertFalse(text.contains("钱"))
+        assertFalse(text.contains("姿态"))
+        assertFalse(text.contains("暗记"))
+        assertFalse(text.contains("clue.secret"))
+    }
+
+    @Test
+    fun sceneConflictDoesNotFillUnsavedStoryDefaults() {
+        val clue = StateCell(RainyBookstoreStory.KEY_CLUE_BELL, "true")
+        val scene =
+            sceneOf(
+                stored = story.binding(),
+                definition = story,
+                folded = FoldedPlay(conflict = "场景转换的起点接不上", cells = listOf(clue)),
+            )
+        val prompt = playPromptOf(PlaySnapshot(scene = scene, cells = listOf(clue)), enabled = false)
+        val text =
+            PromptBuilder.build(
+                PromptRequest(
+                    card = CharacterCard(name = "店员"),
+                    history = emptyList(),
+                    userInput = "继续",
+                    macros = MacroContext.of(CharacterCard(name = "店员"), "旅人"),
+                    play = prompt,
+                ),
+            ).messages.joinToString("\n") { it.content }
+
+        assertEquals(listOf(RainyBookstoreStory.KEY_CLUE_BELL), prompt.keys.map { it.path })
+        assertTrue(text.contains("钟声线索"))
+        assertFalse(text.contains("体力"))
+        assertFalse(text.contains("足迹"))
     }
 
     @Test
