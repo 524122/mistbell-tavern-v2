@@ -507,11 +507,12 @@ class TurnRunnerMemoryTest {
             }
         }
 
-    /** 半截回复里已经写完的占位符：落库的是结果句，判定算叙述过，不能下一轮再讲一遍。 */
+    /** 半截回复只写完一条占位符：只确认这一条。结果相同的另一条留着，不能被一起确认。 */
     @Test
-    fun aStoppedReplyWithAFinishedPlaceholderConsumesTheCheck() =
+    fun aStoppedReplyConfirmsOnlyTheIdenticalCheckNamedByTheToken() =
         runTest {
             val play = NarratedPlayStore()
+            play.addPending(VIGOR_LINE)
             play.addPending(VIGOR_LINE)
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             try {
@@ -529,8 +530,8 @@ class TurnRunnerMemoryTest {
                 assertTrue(job.isCancelled)
                 val stored = runner.host.chat.listMessages(CONVERSATION).last { it.role == ASSISTANT }.content
                 assertFalse(stored.contains(TOKEN_OPEN))
-                assertTrue(stored.contains(VIGOR_LINE))
-                assertNull(play.pendingCheck(CONVERSATION))
+                assertEquals(1, Regex(Regex.escape(VIGOR_LINE)).findAll(stored).count())
+                assertEquals(listOf(2L), play.pendingChecks(CONVERSATION).map { it.id })
             } finally {
                 scope.cancel()
             }

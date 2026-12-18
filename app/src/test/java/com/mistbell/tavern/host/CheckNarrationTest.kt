@@ -125,6 +125,7 @@ class CheckNarrationTest {
         val partial = CheckNarration.partial(reply, check())
 
         assertFalse(CheckNarration.narrated(partial, check()))
+        assertTrue(CheckNarration.coveredIds(reply, listOf(check()), appendMissing = false).isEmpty())
     }
 
     /** 正文有占位符、选项抄了原句：预览里的正文要保住结果句。 */
@@ -194,6 +195,46 @@ class CheckNarrationTest {
         val preview = CheckNarration.preview("门开了。" + SkillCheck.token(first) + "[[check:2", listOf(first, second))
 
         assertEquals("门开了。" + SkillCheck.prose(first), preview)
+    }
+
+    /** 只写了其中一条的占位符就中断：结果相同的另一条不能被确认，正文里也只留一句。 */
+    @Test
+    fun identicalResultsStaySeparateWhenOnlyOneTokenIsWritten() {
+        val first = check(id = 30L)
+        val second = check(id = 31L)
+        val raw = "门开了。" + SkillCheck.token(first)
+        val partial = CheckNarration.partial(raw, listOf(first, second))
+        val covered = CheckNarration.coveredIds(raw, listOf(first, second), appendMissing = false)
+
+        assertEquals(setOf(30L), covered)
+        assertFalse(partial.contains("[[check:"))
+        assertEquals(1, Regex(Regex.escape(SkillCheck.prose(first))).findAll(partial).count())
+    }
+
+    /** 两条占位符都写了：即使结果句一字不差，也各留一句，并分别确认。 */
+    @Test
+    fun identicalResultsEachKeepASentenceWhenBothTokensArePresent() {
+        val first = check(id = 30L)
+        val second = check(id = 31L)
+        val raw = SkillCheck.token(first) + "然后" + SkillCheck.token(second)
+        val settled = CheckNarration.settle(raw, listOf(first, second))
+        val covered = CheckNarration.coveredIds(raw, listOf(first, second), appendMissing = true)
+
+        assertEquals(setOf(30L, 31L), covered)
+        assertEquals(2, Regex(Regex.escape(SkillCheck.prose(first))).findAll(settled).count())
+    }
+
+    /** 抄来的同一句先抵消已经认领的判定，不会顺手把下一条相同结果也确认掉。 */
+    @Test
+    fun aCopiedSentenceDoesNotConfirmTheNextIdenticalCheck() {
+        val first = check(id = 30L)
+        val second = check(id = 31L)
+        val raw = "门开了。" + SkillCheck.token(first) + SkillCheck.prose(first)
+        val partial = CheckNarration.partial(raw, listOf(first, second))
+        val covered = CheckNarration.coveredIds(raw, listOf(first, second), appendMissing = false)
+
+        assertEquals(setOf(30L), covered)
+        assertEquals(1, Regex(Regex.escape(SkillCheck.prose(first))).findAll(partial).count())
     }
 
     private fun token(): String = SkillCheck.token(check())

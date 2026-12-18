@@ -72,7 +72,25 @@ object CheckNarration {
         checks: List<StoredCheck>,
     ): String = preview(text, checks)
 
-    /** 这段文字的正文里有没有这次判定的结果句。落库后据此决定判定算不算叙述过。 */
+    /**
+     * 原文里哪些判定已经被讲到。确认走这里，不走替换后的正文。
+     *
+     * 占位符带判定 id。抄来的结果句按 id 对上，同一句出现一次只算一条。
+     * 两条结果完全相同的判定，不能因为替换后的文字一样就互相确认。
+     * [appendMissing] 为真时，宿主会把没写到的结果句补进正文，这些判定也算讲过。
+     */
+    fun coveredIds(
+        text: String,
+        checks: List<StoredCheck>,
+        appendMissing: Boolean,
+    ): Set<Long> {
+        val active = NarrationText.active(checks)
+        val parsed = StoryOptions.parse(text)
+        val prose = if (parsed.parsed) parsed.prose else text
+        return NarrationText.coveredIds(prose, active, appendMissing)
+    }
+
+    /** 这段文字的正文里有没有这次判定的结果句。单条判定的落库检查用；多条相同结果要用 [coveredIds]。 */
     fun narrated(
         text: String,
         check: StoredCheck?,
