@@ -80,14 +80,22 @@ object PlayFold {
 
     /**
      * 路径损坏时不从初始场景开工，也不吃挂在消息上的事件。
-     * 只留下锚在会话根上的状态和判定，并标成冲突，规则行动因此发不出来。
+     * 根上的状态和判定记录留着，但确认可能写在看不见的消息上，所以先不自动再讲。
+     * 路径恢复后按原事件重算，不改库存里的判定。
      */
     fun foldRootOnly(events: List<PlayLogEvent>): FoldedPlay {
         val roots = events.filter { it.anchorMessageId == null && it.kind != PlayEventKind.SCENE }
         val state = FoldState(null)
         roots.forEach(state::apply)
         val folded = state.resolve(roots.size.toLong())
-        return folded.copy(sceneId = null, sceneLabel = null, conflict = CONFLICT_PATH)
+        val latest = folded.latestCheck?.copy(pendingPrompt = false)
+        return folded.copy(
+            sceneId = null,
+            sceneLabel = null,
+            conflict = CONFLICT_PATH,
+            latestCheck = latest,
+            pendingChecks = emptyList(),
+        )
     }
 
     fun fold(

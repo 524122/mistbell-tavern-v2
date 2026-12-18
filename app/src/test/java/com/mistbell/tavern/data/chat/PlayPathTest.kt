@@ -1,11 +1,13 @@
 package com.mistbell.tavern.data.chat
 
+import com.mistbell.tavern.capability.StoredCheck
 import com.mistbell.tavern.capability.scene.PlayEventKind
 import com.mistbell.tavern.capability.scene.PlayFold
 import com.mistbell.tavern.capability.scene.PlayLogEvent
 import com.mistbell.tavern.data.local.entity.MessageEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 玩法路径分得清旧的一条直线和坏掉的消息树。定不下来时折叠不能把两条分支加在一起。 */
@@ -50,6 +52,29 @@ class PlayPathTest {
         assertEquals("5", folded.cells.single().value)
         assertEquals(PlayFold.CONFLICT_PATH, folded.conflict)
         assertNull(folded.sceneId)
+    }
+
+    @Test
+    fun brokenPathKeepsARootCheckButDoesNotNarrateItAgain() {
+        val check = StoredCheck(4, 12, 8, false, "体力 90 改为 70。", id = 7, pendingPrompt = true)
+        val events =
+            listOf(
+                PlayLogEvent(1, PlayEventKind.CELL, path = "coin", value = "5"),
+                PlayLogEvent(2, PlayEventKind.CHECK, check = check),
+                PlayLogEvent(3, PlayEventKind.NARRATED, anchorMessageId = 5, path = "7"),
+            )
+
+        val broken = PlayFold.foldRootOnly(events)
+        val ackHidden = PlayFold.fold(null, events, listOf(9))
+        val recovered = PlayFold.fold(null, events, listOf(5))
+
+        assertEquals("5", broken.cells.single().value)
+        assertEquals(7L, broken.latestCheck?.id)
+        assertEquals(false, broken.latestCheck?.pendingPrompt)
+        assertTrue(broken.pendingChecks.isEmpty())
+        assertEquals(listOf(7L), ackHidden.pendingChecks.map { it.id })
+        assertTrue(recovered.pendingChecks.isEmpty())
+        assertTrue(check.pendingPrompt)
     }
 
     @Test
