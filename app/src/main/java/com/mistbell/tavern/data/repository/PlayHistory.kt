@@ -12,12 +12,14 @@ private const val ROOT_ORDER = 0
  * 按活跃路径排序：锚点为空算会话根，其余按路径上的位置，同一处按行 id。
  *
  * 界面的经历、状态变化与判定历史都按这条顺序读，和折叠当前状态用的是同一份路径。
+ * 路径定不下来时给 null：只留会话根上的事实，和玩法折叠的处理一致，
+ * 不把别的分支的记录折进这一条路。
  */
 internal fun orderedByPath(
     rows: List<PlayEntryEntity>,
-    path: List<Long>,
+    path: List<Long>?,
 ): List<PlayEntryEntity> {
-    val positions = path.withIndex().associate { (index, id) -> id to index + 1 }
+    val positions = path.orEmpty().withIndex().associate { (index, id) -> id to index + 1 }
     return rows
         .filter { row -> row.anchorMessageId == null || positions.containsKey(row.anchorMessageId) }
         .sortedWith(

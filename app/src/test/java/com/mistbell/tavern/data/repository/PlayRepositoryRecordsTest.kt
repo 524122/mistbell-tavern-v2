@@ -63,6 +63,24 @@ class PlayRepositoryRecordsTest {
             assertEquals(listOf("clue_bell", "tracks_visible", "vigor"), recorded)
         }
 
+    /**
+     * 路径定不下来时只留会话根上的事实。
+     *
+     * 别的分支的行不进这一条路：路径坏了就停，不猜。
+     */
+    @Test
+    fun aBrokenPathKeepsOnlyTheRootFacts() =
+        runTest {
+            paths.path = null
+            dao.insert(entry(kind = "cell", path = "vigor", value = "80", anchor = null))
+            dao.insert(entry(kind = "cell", path = "vigor", value = "75", anchor = 2))
+
+            val records = repository.read(CONVERSATION).records
+
+            assertEquals(1, records.size)
+            assertEquals("80", records.single().value)
+        }
+
     @Test
     fun aConversationWithoutPlayRowsHasNoRecords() =
         runTest {
@@ -114,11 +132,11 @@ class PlayRepositoryRecordsTest {
     }
 
     private class FakePaths : PlayPathSource {
-        var path: List<Long> = emptyList()
+        var path: List<Long>? = emptyList()
 
-        override suspend fun activePathIds(conversationId: Long): List<Long> = path
+        override suspend fun activePathIds(conversationId: Long): List<Long>? = path
 
-        override suspend fun activeLeafId(conversationId: Long): Long? = path.lastOrNull()
+        override suspend fun activeLeafId(conversationId: Long): Long? = path?.lastOrNull()
     }
 
     private companion object {
