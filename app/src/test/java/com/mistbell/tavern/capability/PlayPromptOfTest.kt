@@ -168,4 +168,39 @@ class PlayPromptOfTest {
         assertNull(enabled.scene)
         assertFalse(idle.include)
     }
+
+    /** 场景冲突：键表是完整目录，玩家栏照着它显示已结算的状态，提示词不交只给玩家看的键。 */
+    @Test
+    fun aConflictedSceneKeepsTheFullKeyCatalogForThePlayerPanel() {
+        val tracks = StateCell(RainyBookstoreStory.KEY_TRACKS_VISIBLE, "false")
+        val scene =
+            sceneOf(
+                stored = story.binding(),
+                definition = story,
+                folded = FoldedPlay(conflict = "场景转换的起点接不上", cells = listOf(tracks)),
+            )
+
+        val prompt = playPromptOf(PlaySnapshot(scene = scene, cells = listOf(tracks)), enabled = false)
+        val rows = PlaySheet.rows(listOf(tracks), scene.keys)
+
+        assertEquals(story.keys, scene.keys)
+        assertTrue(prompt.keys.isEmpty())
+        assertTrue(rows.any { it.path == RainyBookstoreStory.KEY_TRACKS_VISIBLE && it.settled })
+    }
+
+    /** 故事版本不可用：键表退到内置目录，玩家栏照旧显示已经写下的格子。 */
+    @Test
+    fun anUnavailableStoryFallsBackToTheBuiltInCatalog() {
+        val vigor = StateCell(BuiltInPlay.VIGOR, "65")
+        val scene =
+            sceneOf(
+                stored = story.binding(),
+                definition = null,
+                folded = FoldedPlay(cells = listOf(vigor), pendingChecks = listOf(check)),
+            )
+        val rows = PlaySheet.rows(listOf(vigor), scene.keys)
+
+        assertEquals(BuiltInPlay.keys, scene.keys)
+        assertTrue(rows.any { it.path == BuiltInPlay.VIGOR && it.settled })
+    }
 }
