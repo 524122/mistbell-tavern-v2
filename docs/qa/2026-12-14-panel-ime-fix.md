@@ -1,9 +1,19 @@
-# 修复 · 记忆面板与注入溯源的键盘遮挡
+# 修复 · 聊天面板的键盘遮挡
 
-- 日期：2026-12-14 首修；2026-12-17 基于最新 `main` 复验
-- 分支：`fix/chat-panel-ime`（2026-12-14 从 `main` `40cbaac` 拉出，2026-12-17 变基到 `main` `cdaebaa`）
-- 变化：从顶栏「更多」打开「记得」或「注入溯源」时，先清除输入焦点并收起键盘；面板开着时点输入框会先收起面板，避免重新弹出的浮动键盘再次盖住面板。
-- 代码：`ui/chat/ChatScreen.kt`、`ui/chat/ChatBack.kt`；单测 `ChatBackTest.openingAPanelDismissesTheKeyboard`。
+- 日期：2026-12-14 首修；2026-12-17 基于 `main` `cdaebaa` 复验；2026-12-20 合入 #48 后按新面板模型复验
+- 分支：`fix/chat-panel-ime`（2026-12-14 从 `main` `40cbaac` 拉出，2026-12-17 变基到 `main` `cdaebaa`，2026-12-20 合入 `feat/story-branches`）
+- 变化：打开任意一块聊天面板（故事记录、幕后详情、分支）前，先清除输入焦点并收起键盘；面板开着时点输入框会先收起面板，避免重新弹出的浮动键盘再次盖住面板。
+- 代码：`ui/chat/ChatScreen.kt`、`ui/chat/ChatBack.kt`、`ui/chat/ChatBarCopy.kt`、`ui/chat/ChatPanels.kt`、`ui/chat/ChatPanelsState.kt`；单测 `ChatBackTest.openingAPanelDismissesTheKeyboard`。
+
+## 2026-12-20 合入 #48 后按新面板模型复验（模拟器 Pixel_10 AVD，Android 17，1080×2424）
+
+- 面板改名：#44 把「记得」「注入溯源」收进「故事记录」「幕后详情」两块面板，#48 又加了第三块「分支」。本分支跟着改成三块：顶栏「更多」里的故事记录与幕后详情，以及消息区下方的分支入口。旧面板不再复活。
+- 代码变化：`OpenPanels` 多一个 `branch`；`ChatBack.hidesKeyboardForPanels` 改成「三块里有一块开着就收起键盘」；`ChatPanelsState.closeAll()` 负责输入框拿到焦点时把面板收起来；分支面板的开关在 `ui/chat/ChatPanels.kt` 里自己收起键盘。
+- **Gboard 停靠键盘**：输入草稿 `nar`、`mInputShown=true` 时点「更多」→「故事记录」，打开后 `mInputShown=false`，面板完整可见（经历 / 已知线索 / 判定历史），面板内上滑能看到「钟声线索 没有 → 有」；点输入框后面板关闭、键盘重新弹出（`mInputShown=true`），草稿仍是 `nar`。「幕后详情」同样：打开后 `mInputShown=false`，预算、角色设定、对话示例可见；点输入框后面板关闭、键盘重开、草稿保留。
+- **Gboard 浮动键盘**（Gboard 工具面板切到 Floating，输入框仍停在原位、键盘浮在内容上）：输入草稿 `nar` 后打开「故事记录」，`mInputShown=false`，浮动键盘收起、面板不被遮挡，面板内可上滑；点输入框后面板关闭、浮动键盘重新浮出、草稿仍是 `nar`。点「分支 · 6」入口同样：`mInputShown=false`，分支面板（从这里重选 / 收起分支）可见。
+- 清理：Gboard 切回停靠键盘；草稿 `nar` 已清空；库里 `messages` 仍是 13 条，没有新写入。
+- 质量门：`./gradlew.bat checkAll` 全绿（assembleDebug、testDebugUnitTest、detekt、ktlintCheck、licenseGuard），530 个单测 0 失败。`OpenPanels.any` 是为绕开 detekt 120 与 ktlint 140 两个行宽上限才拆出来的属性。
+
 
 ## 2026-12-17 基于 `main` `cdaebaa` 复验（模拟器 Pixel_10 AVD，Android 17，1080×2424）
 
