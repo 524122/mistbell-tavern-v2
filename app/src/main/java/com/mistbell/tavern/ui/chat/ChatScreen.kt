@@ -73,21 +73,21 @@ fun ChatScreen(
                 },
         )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showJournal by remember { mutableStateOf(false) }
-    var showBehind by remember { mutableStateOf(false) }
+    val panels = remember { ChatPanelsState() }
     val surface = storySurface(state.playRows, state.checkPending, state.playNotice, state.sceneLabel)
+    val choose: (String) -> Unit = { label ->
+        viewModel.onInputChange(label)
+        viewModel.send()
+    }
     LaunchedEffect(characterId) { viewModel.load(characterId) }
 
     Scaffold(
         topBar = {
             ChatTopBar(
                 state = state,
-                panels = OpenPanels(showJournal, showBehind),
+                panels = panels.open(),
                 onBack = onBack,
-                onPanels = { next ->
-                    showJournal = next.journal
-                    showBehind = next.behind
-                },
+                onPanels = panels::pick,
             )
         },
     ) { padding ->
@@ -99,22 +99,14 @@ fun ChatScreen(
             // 输入栏放在可挤压区外面：键盘、玩法条和面板同时在场时，
             // 消息区可以被压矮，但输入栏永远留在屏幕里。
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                val panelOpen = showJournal || showBehind
+                val panelOpen = panels.any()
                 val budget =
                     chatBudget(maxHeight, surface.showConsequences, panelOpen, state.error != null, keyboardOpen())
                 Column(modifier = Modifier.fillMaxSize()) {
                     StoryChrome(surface, state, viewModel, budget.hud)
-                    MessageList(
-                        state = state,
-                        onChoose = { label ->
-                            viewModel.onInputChange(label)
-                            viewModel.send()
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                    MessageList(state = state, onChoose = choose, modifier = Modifier.weight(1f))
                     state.error?.let { ErrorBanner(it) }
-                    if (showJournal) StoryJournalPanel(state, viewModel::lock, budget.panel)
-                    if (showBehind) BehindPanel(state, budget.panel)
+                    ChatPanels(state, viewModel, panels, budget.panel)
                 }
             }
             ActionBar(
@@ -122,6 +114,7 @@ fun ChatScreen(
                 enabled = !state.settling && !state.sending,
                 onAct = viewModel::act,
             )
+            BranchControls(state, panels)
             InputBar(state = state, viewModel = viewModel)
         }
     }
