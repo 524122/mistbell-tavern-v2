@@ -82,7 +82,7 @@ class PlayActionsTest {
         runTest {
             val store = MemoryPlayStore()
             store.saved += StateCell(BuiltInPlay.COIN, OLD_COIN)
-            store.failAfterDelete = true
+            store.failCell = true
             try {
                 PlayActions.run(store, CONVERSATION, PlayAction.Write(BuiltInPlay.COIN, NEXT_COIN), SEED, NOW)
                 fail("单元格写入失败时应抛出")
@@ -103,7 +103,7 @@ class PlayActionsTest {
     private class MemoryPlayStore : PlayStore {
         val saved = mutableListOf<StateCell>()
         var failCheck: Boolean = false
-        var failAfterDelete: Boolean = false
+        var failCell: Boolean = false
         private var check: StoredCheck? = null
         private var nextId = 1L
 
@@ -126,26 +126,32 @@ class PlayActionsTest {
 
         override suspend fun latestCheck(conversationId: Long): StoredCheck? = check
 
-        override suspend fun pendingCheck(conversationId: Long): StoredCheck? = check?.takeIf { it.pendingPrompt }
+        override suspend fun pendingChecks(conversationId: Long): List<StoredCheck> {
+            return listOfNotNull(check?.takeIf { it.pendingPrompt })
+        }
 
         override suspend fun saveCell(write: CellWrite) {
+            if (failCell) error(CELL_FAILED)
             saved.removeAll { it.path == write.cell.path }
-            if (failAfterDelete) error(CELL_FAILED)
             saved += write.cell
         }
 
-        override suspend fun saveCheck(write: CheckWrite) {
+        override suspend fun saveCheck(write: CheckWrite): Long {
             if (failCheck) error(CHECK_FAILED)
-            check = write.check.copy(id = nextId, pendingPrompt = true)
+            val id = nextId
+            check = write.check.copy(id = id, pendingPrompt = true)
             nextId += 1
+            return id
         }
 
-        override suspend fun acknowledgePrompt(
+        override suspend fun acknowledgeNarration(
             conversationId: Long,
-            checkId: Long,
+            checkIds: List<Long>,
+            assistantMessageId: Long,
+            now: Long,
         ) {
             val current = check
-            if (current != null && current.id <= checkId) check = current.copy(pendingPrompt = false)
+            if (current != null && current.id in checkIds) check = current.copy(pendingPrompt = false)
         }
 
         fun clear() {

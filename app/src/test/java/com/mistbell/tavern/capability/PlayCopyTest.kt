@@ -1,5 +1,6 @@
 package com.mistbell.tavern.capability
 
+import com.mistbell.tavern.story.RainyBookstoreStory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,6 +44,21 @@ class PlayCopyTest {
     }
 
     @Test
+    fun storyKeysUseTheirOwnLabelsAndMarkHiddenKeys() {
+        val story = RainyBookstoreStory.definition
+        val rows = PlaySheet.rows(listOf(StateCell(RainyBookstoreStory.KEY_VIGOR, "75")), story.keys)
+        val vigor = rows.first { it.path == RainyBookstoreStory.KEY_VIGOR }
+        val clue = rows.first { it.path == RainyBookstoreStory.KEY_CLUE_BELL }
+
+        assertEquals("体力", vigor.label)
+        assertTrue(vigor.settled)
+        assertEquals("钟声线索", clue.label)
+        assertTrue(clue.hidden)
+        assertFalse(clue.settled)
+        assertEquals("体力 75", PlayCopy.settledSummary(rows))
+    }
+
+    @Test
     fun pendingAndNarratedChecksSayWhetherTheyEnterTheNextReply() {
         val pending = sample(pending = true)
         val narrated = sample(pending = false)
@@ -53,6 +69,29 @@ class PlayCopyTest {
         assertFalse(pendingLine.contains("更早的判定"))
         assertTrue(narratedLine.contains("这是更早的判定，不会再写进后面的回复。"))
         assertFalse(narratedLine.contains("还没讲"))
+    }
+
+    @Test
+    fun booleanRowsSpeakInYesAndNoAndStayHiddenUntilRevealed() {
+        val story = RainyBookstoreStory.definition
+        val untouched = PlaySheet.rows(emptyList(), story.keys)
+        val hiddenClue = untouched.first { it.path == RainyBookstoreStory.KEY_CLUE_BELL }
+        assertTrue(hiddenClue.hidden)
+
+        val rows =
+            PlaySheet.rows(
+                listOf(
+                    StateCell(RainyBookstoreStory.KEY_CLUE_BELL, "true"),
+                    StateCell(RainyBookstoreStory.KEY_TRACKS_VISIBLE, "false"),
+                ),
+                story.keys,
+            )
+        val clue = rows.first { it.path == RainyBookstoreStory.KEY_CLUE_BELL }
+        val tracks = rows.first { it.path == RainyBookstoreStory.KEY_TRACKS_VISIBLE }
+
+        assertFalse(clue.hidden)
+        assertEquals("钟声线索 有", PlayCopy.settledSummary(listOf(clue)))
+        assertEquals("足迹 没有", PlayCopy.settledSummary(listOf(tracks)))
     }
 
     private fun sample(pending: Boolean) =

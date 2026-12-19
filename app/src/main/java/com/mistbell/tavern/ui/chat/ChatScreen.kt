@@ -50,16 +50,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mistbell.tavern.capability.BuiltInPlay
-import com.mistbell.tavern.data.memory.FactStatus
-import com.mistbell.tavern.data.memory.MemoryFact
-import com.mistbell.tavern.data.prompt.InjectionTrace
 import com.mistbell.tavern.data.story.StoryOptions
 import com.mistbell.tavern.di.AppContainer
 import com.mistbell.tavern.host.PlayAction
 import com.mistbell.tavern.ui.viewModelFactory
 
 /**
- * 聊天页：消息列表 + 输入框。记得和注入溯源从顶栏「更多」进。
+ * 聊天页：消息列表 + 输入框。故事记录与幕后详情从顶栏「更多」进。
  *
  * 没有场景条件时不画开关、默认体力和固定探路。
  * 已经写下的状态和还没讲完的判定仍留在消息上面，库里的开关原样保留。
@@ -78,24 +75,26 @@ fun ChatScreen(
                 },
         )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var panels by remember { mutableStateOf(OpenPanels(memory = false, trace = false)) }
+    val panels = remember { ChatPanelsState() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val surface = storySurface(state.playRows, state.checkPending, state.playNotice)
+    val surface = storySurface(state.playRows, state.checkPending, state.playNotice, state.sceneLabel)
+    val choose: (String) -> Unit = { label ->
+        viewModel.onInputChange(label)
+        viewModel.send()
+    }
     LaunchedEffect(characterId) { viewModel.load(characterId) }
 
     Scaffold(
         topBar = {
             ChatTopBar(
                 state = state,
-                panels = panels,
+                panels = panels.open(),
                 onBack = onBack,
                 onPanels = { next ->
+                    panels.pick(next)
                     // 浮动键盘不报底部高度，不能等布局让位；打开面板前先收起它。
-                    if (ChatBack.hidesKeyboardForPanels(next)) {
-                        ChatBack.dismiss(focusManager::clearFocus) { keyboard?.hide() }
-                    }
-                    panels = next
+                    ChatBack.dismissForPanels(panels.open(), focusManager::clearFocus) { keyboard?.hide() }
                 },
             )
         },
@@ -108,26 +107,24 @@ fun ChatScreen(
             // 输入栏放在可挤压区外面：键盘、玩法条和面板同时在场时，
             // 消息区可以被压矮，但输入栏永远留在屏幕里。
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                val panelOpen = panels.memory || panels.trace
+                val panelOpen = panels.any()
                 val budget =
                     chatBudget(maxHeight, surface.showConsequences, panelOpen, state.error != null, keyboardOpen())
                 Column(modifier = Modifier.fillMaxSize()) {
                     StoryChrome(surface, state, viewModel, budget.hud)
-                    MessageList(
-                        state = state,
-                        onChoose = { label ->
-                            viewModel.onInputChange(label)
-                            viewModel.send()
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                    MessageList(state = state, onChoose = choose, modifier = Modifier.weight(1f))
                     state.error?.let { ErrorBanner(it) }
-                    if (panels.memory) MemoryPanel(state.memories, viewModel::lock, budget.panel)
-                    if (panels.trace) TracePanel(state.trace, budget.panel)
+                    ChatPanels(state, viewModel, panels, budget.panel)
                 }
             }
+            ActionBar(
+                offers = state.actionOffers,
+                enabled = !state.settling && !state.sending,
+                onAct = viewModel::act,
+            )
+            BranchControls(state, panels)
             // 面板开着时点输入框是要接着说：收起面板，别让重新弹出的浮动键盘再盖住它。
-            InputBar(state = state, viewModel = viewModel) { panels = OpenPanels(memory = false, trace = false) }
+            InputBar(state = state, viewModel = viewModel) { panels.closeAll() }
         }
     }
 }
@@ -149,7 +146,7 @@ private fun StoryChrome(
         }
     }
     if (surface.showConsequences) {
-        ConsequenceBar(state, surface.summary, maxHeight)
+        ConsequenceBar(state, surface, maxHeight)
     }
     if (surface.showProbe) {
         TextButton(onClick = { viewModel.play(PlayAction.Probe) }) {
@@ -165,7 +162,7 @@ private fun StoryChrome(
 @Composable
 private fun ConsequenceBar(
     state: ChatUiState,
-    summary: String,
+    surface: StorySurface,
     maxHeight: Dp,
 ) {
     Column(
@@ -177,9 +174,13 @@ private fun ConsequenceBar(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (summary.isNotEmpty()) {
-            Text(summary, style = MaterialTheme.typography.bodyMedium)
+        surface.sceneLabel?.let { label ->
+            Text(label, style = MaterialTheme.typography.titleSmall)
         }
+        if (surface.summary.isNotEmpty()) {
+            Text(surface.summary, style = MaterialTheme.typography.bodyMedium)
+        }
+        state.recentOutcome?.let { Text("最近后果：" + it, style = MaterialTheme.typography.bodySmall) }
         state.playNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.checkPending && !state.checkText.isNullOrBlank()) {
             Text(state.checkText, style = MaterialTheme.typography.bodySmall)
@@ -306,83 +307,6 @@ private fun ErrorBanner(message: String) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun MemoryPanel(
-    memories: List<MemoryFact>,
-    onLock: (Long) -> Unit,
-    maxHeight: Dp,
-) {
-    Card(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                // 限高要在外层：限高之内再套 padding，卡片加上 padding 会比预算高一截，
-                // 多出来的那一截会盖住输入栏，锁定按钮就被切成一条。
-                .heightIn(max = maxHeight)
-                .padding(horizontal = 16.dp),
-    ) {
-        Column(
-            // 先限高再滚动：事实多过预算时，下一行在面板里滚出来，而不是被输入栏切掉。
-            modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (memories.isEmpty()) {
-                Text("还没有记住的事。", style = MaterialTheme.typography.bodySmall)
-            } else {
-                memories.forEach { fact ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = fact.rawText.ifBlank { fact.subject + " " + fact.objectText },
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        TextButton(onClick = { onLock(fact.id) }) {
-                            Text(if (fact.status == FactStatus.LOCKED) "已锁定" else "锁定")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TracePanel(
-    trace: InjectionTrace?,
-    maxHeight: Dp,
-) {
-    Card(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                // 限高要在外层：限高之内再套 padding，卡片加上 padding 会比预算高一截。
-                .heightIn(max = maxHeight)
-                .padding(16.dp),
-    ) {
-        Column(
-            // 先限高再滚动，和记忆面板一样：多出来的分段在面板里滚，不盖住输入栏。
-            modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (trace == null) {
-                Text("还没有发送过消息。", style = MaterialTheme.typography.bodySmall)
-            } else {
-                Text("注入溯源 · " + trace.summary(), style = MaterialTheme.typography.titleSmall)
-                trace.segments.forEach { segment ->
-                    Text(
-                        text = segment.label + "（" + segment.source + "）· " + segment.tokens + " token",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        }
     }
 }
 

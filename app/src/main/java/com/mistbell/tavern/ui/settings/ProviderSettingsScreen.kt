@@ -69,6 +69,7 @@ private data class ProviderActions(
 fun ProviderSettingsScreen(
     container: AppContainer,
     onBack: () -> Unit,
+    onOpenBackup: () -> Unit,
 ) {
     val viewModel: ProviderSettingsViewModel =
         viewModel(
@@ -89,8 +90,9 @@ fun ProviderSettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("模型提供商") },
+                title = { Text("设置") },
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+                actions = { TextButton(onClick = onOpenBackup) { Text("备份") } },
             )
         },
     ) { padding ->
@@ -157,6 +159,7 @@ private fun ProviderSettingsContent(
                 .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text("模型提供商", style = MaterialTheme.typography.titleMedium)
         providers.forEach { provider ->
             ProviderRow(
                 provider = provider,

@@ -6,6 +6,7 @@ import com.mistbell.tavern.capability.MemoryPrompt
 import com.mistbell.tavern.capability.PlayPrompt
 import com.mistbell.tavern.capability.RecallLines
 import com.mistbell.tavern.capability.StoredCheck
+import com.mistbell.tavern.capability.playPromptOf
 import com.mistbell.tavern.core.Effect
 import com.mistbell.tavern.core.TurnEvent
 import com.mistbell.tavern.core.TurnMachine
@@ -37,7 +38,50 @@ data class SendRequest(
     val characterId: Long,
     val card: CharacterCard,
     val text: String,
+    /** 非空时表示这是已落库行动消息的后续叙述：不追加用户消息，也不重跑结算。 */
+    val actionMessageId: Long? = null,
+    /**
+     * 非空时表示重新生成：沿用这条用户消息，不追加新消息。
+     *
+     * 叶节点要先退到这条消息上，新回复才会挂在它下面，成为旧回复的兄弟分支。
+     * 旧回复留在库里，玩家随时能切回去。
+     */
+    val regenerateFromMessageId: Long? = null,
+) {
+    /**
+     * 这一轮沿用哪条已落库的用户消息。
+     *
+     * 行动叙述与重新生成都复用库里那句话：不再写一条新的用户消息。
+     */
+    val existingUserId: Long
+        get() = actionMessageId ?: regenerateFromMessageId ?: 0L
+}
+
+/** 行动叙述请求。行动消息已经在库里并位于活跃叶末尾。 */
+data class NarrateRequest(
+    val conversationId: Long,
+    val characterId: Long,
+    val card: CharacterCard,
+    val actionMessageId: Long,
 )
+
+/** 已经结算并落库的行动只补一次叙述：不追加用户消息、不重掷、不重复扣费。 */
+suspend fun TurnRunner.narrate(
+    request: NarrateRequest,
+    onExtracted: suspend () -> Unit = {},
+    onPartial: (String) -> Unit,
+): SendOutcome =
+    send(
+        SendRequest(
+            conversationId = request.conversationId,
+            characterId = request.characterId,
+            card = request.card,
+            text = "",
+            actionMessageId = request.actionMessageId,
+        ),
+        onExtracted,
+        onPartial,
+    )
 
 /** 一轮的结果。出错时 trace 为空，界面保留上一次的溯源。 */
 data class SendOutcome(
@@ -83,14 +127,15 @@ class TurnRunner(
         onExtracted: suspend () -> Unit = {},
         onPartial: (String) -> Unit,
     ): SendOutcome {
+        val existingUserId = request.existingUserId
         var draft: Draft? = null
         var failure: Throwable? = null
         try {
             // 选提供商和装配提示词自己也会失败：一个都没配、或者库读不出来。
             // 它们以前写在 try 之前，异常直接穿过调用方——界面只捕获取消，应用当场崩。
             val provider = host.providers.firstEnabled() ?: error(NO_PROVIDER)
-            val assembled = assemble(request, provider)
-            val started = Draft(request, provider, assembled.prompt, assembled.narratedCheck)
+            val assembled = assemble(request, provider, existingUserId)
+            val started = Draft(request, provider, assembled.prompt, assembled.narratedChecks, existingUserId)
             draft = started
             drive(started, onPartial, onExtracted)
         } catch (error: CancellationException) {
@@ -98,9 +143,7 @@ class TurnRunner(
             // 恢复再失败更不能换掉取消：取消是这一轮的主因。
             // 用户消息还没落库时，界面要把草稿还回去，所以把落库与否带在取消上。
             val current = draft
-            val stopped =
-                error as? SendStopped
-                    ?: SendStopped(userSaved = current != null && current.userId != 0L, cause = error)
+            val stopped = TurnRecovery.stopped(error, current != null && current.userId != 0L)
             TurnRecovery.keepCancellation(stopped) {
                 current?.let { saveSettled(it, onExtracted) }
             }
@@ -173,13 +216,15 @@ class TurnRunner(
     ) {
         when (effect) {
             Effect.PERSIST_USER ->
-                draft.userId =
-                    host.chat.appendMessage(
-                        conversationId = draft.request.conversationId,
-                        role = MessageRole.USER,
-                        content = draft.request.text,
-                        createdAt = clock(),
-                    )
+                if (draft.userId == 0L) {
+                    draft.userId =
+                        host.chat.appendMessage(
+                            conversationId = draft.request.conversationId,
+                            role = MessageRole.USER,
+                            content = draft.request.text,
+                            createdAt = clock(),
+                        )
+                }
             Effect.CALL_MODEL -> stream(draft, client(draft.provider), onPartial)
             Effect.PERSIST_ASSISTANT -> saveSettled(draft, onExtracted)
             Effect.PERSIST_LEDGER -> saveSettled(draft, onExtracted)
@@ -196,7 +241,7 @@ class TurnRunner(
         client.stream(request).collect { chunk ->
             if (!chunk.done) {
                 draft.partial += chunk.content
-                onPartial(CheckNarration.preview(draft.partial, draft.narratedCheck))
+                onPartial(CheckNarration.preview(draft.partial, draft.narratedChecks))
                 draft.state = TurnMachine.reduce(draft.state, TurnEvent.Chunk(chunk.content)).state
             }
         }
@@ -211,7 +256,7 @@ class TurnRunner(
         // 没有正文就不落助手消息：首段到达前点停止，或者网络一上来就失败，
         // 存一条空回复只会让聊天里多一个空白气泡，账本也没有对应的回复可指。
         // 正常说完才把判定结果句算进正文；半截回复不补句，但占位符不能原样入库。
-        val narrated = draft.narratedCheck
+        val narrated = draft.narratedChecks
         val text =
             if (draft.streamCompleted) {
                 CheckNarration.settle(draft.partial, narrated)
@@ -257,9 +302,16 @@ class TurnRunner(
                 ledgerSaved = true
             }
             // 停下来的半截回复也会进这个函数，只为把已收到的文字留下。
-            // 判定要等这段回复已经落库、并且结果句真的在正文里，才算被叙述过。
-            if (assistantId != 0L && narrated != null && CheckNarration.narrated(text, narrated)) {
-                host.play.acknowledgePrompt(draft.request.conversationId, narrated.id)
+            // 确认看的是界面上看得见的正文和判定 id。选项块没写完时，标记后面的占位符玩家看不见。
+            // 确认挂在助手消息上：同一行动另一片回复叶没有这条确认，仍会重讲同一结果。
+            if (assistantId != 0L && narrated.isNotEmpty()) {
+                val acked =
+                    CheckNarration
+                        .coveredIds(draft.partial, narrated, appendMissing = draft.streamCompleted)
+                        .toList()
+                if (acked.isNotEmpty()) {
+                    host.play.acknowledgeNarration(draft.request.conversationId, acked, assistantId, clock())
+                }
             }
         }
         draft.assistantId = assistantId
@@ -278,6 +330,8 @@ class TurnRunner(
         val enabled =
             draft.userId != 0L &&
                 !draft.enqueued &&
+                // 重新生成不重新抽取：这一轮的事实已经抽过一次，再抽一遍会写重。
+                draft.request.regenerateFromMessageId == null &&
                 MemorySwitch.on(host.chat.conversation(draft.request.conversationId)?.memoryEnabled)
         val messages = if (enabled) host.chat.listActivePath(draft.request.conversationId) else emptyList()
         val batch = if (enabled) ExtractBatch.latest(messages) else null
@@ -296,8 +350,15 @@ class TurnRunner(
     private suspend fun assemble(
         request: SendRequest,
         provider: ProviderEntity,
+        existingUserId: Long = 0L,
     ): Assembled {
-        val history = host.chat.listActivePath(request.conversationId)
+        val active = host.chat.listActivePath(request.conversationId)
+        val last = active.lastOrNull()
+        if (existingUserId != 0L && last?.id != existingUserId) {
+            error(if (request.regenerateFromMessageId != null) REGENERATE_MOVED else ACTION_MOVED)
+        }
+        val history = if (existingUserId != 0L) active.dropLast(1) else active
+        val input = if (existingUserId != 0L) last?.content.orEmpty() else request.text
         val conversation = host.chat.conversation(request.conversationId)
         val enabled = MemorySwitch.on(conversation?.memoryEnabled)
         val stored = if (enabled) host.memories.listAll(request.conversationId) else emptyList()
@@ -310,7 +371,7 @@ class TurnRunner(
                 PromptRequest(
                     card = request.card,
                     history = history,
-                    userInput = request.text,
+                    userInput = input,
                     macros = MacroContext.of(request.card, host.settings.getUserName()),
                     worldBook = book,
                     contextTokens = provider.contextTokens,
@@ -344,34 +405,23 @@ class TurnRunner(
                     play = sheet.prompt,
                 ),
             )
-        return Assembled(prompt, sheet.narratedCheck)
+        return Assembled(prompt, sheet.narratedChecks)
     }
 
     /**
-     * 玩法开着时带上状态格和还没叙述的判定。
+     * 这一轮带上哪些场景、状态与待叙述判定。折叠一次，界面与提示词看同一份结果。
      *
-     * 聊天里已经没有重新打开的入口。结算之后、发消息之前关掉玩法的旧会话，
-     * 挂着的那一次仍要在下一轮讲完：只注入已经落下的结果，不补默认状态，也不再掷、不再扣。
-     * 没有待叙述判定时，关掉的会话仍交一份空的 [PlayPrompt]。
+     * 绑定了故事且场景可判定的会话：带场景名、故事定义的状态键与全部未叙述判定。
+     * 绑定存在但场景冲突或版本不可用时：不猜场景，只把已经落下的状态与判定按原样交出去。
+     * 旧会话玩法开着：仍按旧语义注入内置状态表，与没有故事绑定之前一致。
+     * 关掉玩法的旧会话挂着的待叙述判定：只注入已经落下的结果，不补默认状态，也不再掷、不再扣。
      */
     private suspend fun playOf(
         conversationId: Long,
         enabled: Boolean,
     ): PromptPlay {
-        val pending = host.play.pendingCheck(conversationId)
-        val prompt =
-            if (enabled) {
-                PlayPrompt(
-                    cells = host.play.cells(conversationId),
-                    check = pending,
-                    include = true,
-                )
-            } else if (pending != null) {
-                PlayPrompt(check = pending, include = true, includeState = false)
-            } else {
-                PlayPrompt()
-            }
-        return PromptPlay(prompt, pending?.takeIf { it.id > 0L })
+        val snapshot = host.play.read(conversationId)
+        return PromptPlay(playPromptOf(snapshot, enabled), snapshot.pendingChecks)
     }
 
     private fun client(provider: ProviderEntity): LlmClient {
@@ -382,23 +432,24 @@ class TurnRunner(
 
     private class PromptPlay(
         val prompt: PlayPrompt,
-        val narratedCheck: StoredCheck?,
+        val narratedChecks: List<StoredCheck>,
     )
 
     private class Assembled(
         val prompt: PromptAssembly,
-        val narratedCheck: StoredCheck?,
+        val narratedChecks: List<StoredCheck>,
     )
 
     private class Draft(
         val request: SendRequest,
         val provider: ProviderEntity,
         val assembly: PromptAssembly,
-        val narratedCheck: StoredCheck?,
+        val narratedChecks: List<StoredCheck>,
+        initialUserId: Long = 0L,
     ) {
         var state: TurnState = TurnState.Idle
         var partial: String = ""
-        var userId: Long = 0
+        var userId: Long = initialUserId
         var assistantId: Long = 0
         var ledgerSaved: Boolean = false
         var enqueued: Boolean = false
@@ -417,5 +468,7 @@ class TurnRunner(
         const val UNKNOWN = "原因不明"
         const val NO_KEY = "这个提供商还没有填 API key。"
         const val DONE = "done"
+        const val ACTION_MOVED = "这个行动已经不在当前分支的末尾，已刷新。"
+        const val REGENERATE_MOVED = "这句话已经不在当前分支的末尾，已刷新。"
     }
 }

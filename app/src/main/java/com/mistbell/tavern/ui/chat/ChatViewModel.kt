@@ -3,13 +3,20 @@ package com.mistbell.tavern.ui.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mistbell.tavern.capability.PlayCopy
+import com.mistbell.tavern.capability.PlayRecordKind
 import com.mistbell.tavern.capability.PlayRow
 import com.mistbell.tavern.capability.PlaySheet
+import com.mistbell.tavern.capability.StoredCheck
+import com.mistbell.tavern.capability.StoryJournal
+import com.mistbell.tavern.capability.StoryJournalSection
+import com.mistbell.tavern.capability.scene.ActionOffer
+import com.mistbell.tavern.capability.scene.ActionResolver
 import com.mistbell.tavern.core.Phase
+import com.mistbell.tavern.data.chat.BranchPoint
 import com.mistbell.tavern.data.interop.CardParser
 import com.mistbell.tavern.data.interop.CharacterCard
-import com.mistbell.tavern.data.interop.WorldBookParser
 import com.mistbell.tavern.data.local.entity.MessageEntity
+import com.mistbell.tavern.data.memory.BranchFacts
 import com.mistbell.tavern.data.memory.FactStatus
 import com.mistbell.tavern.data.memory.MemoryFact
 import com.mistbell.tavern.data.prompt.InjectionTrace
@@ -38,9 +45,20 @@ import kotlinx.coroutines.launch
  */
 data class ChatUiState(
     val characterName: String = "",
+    /** 当前分支上的消息，从根到活跃叶。别的分支不在消息区里。 */
     val messages: List<MessageEntity> = emptyList(),
+    /** 当前路径上的分叉点：这些地方还有别的路可以走。 */
+    val branchPoints: List<BranchPoint> = emptyList(),
+    /** 末尾是角色回复时，可以重新生成一次。 */
+    val canRegenerate: Boolean = false,
+    /** 分支操作的结果提示：已经切过去了、已经回到选择点之前了。 */
+    val branchNotice: String? = null,
     val memories: List<MemoryFact> = emptyList(),
     val playRows: List<PlayRow> = emptyList(),
+    /** 当前路径解析出的场景名；没有绑定故事或场景冲突时为空，不猜也不补。 */
+    val sceneLabel: String? = null,
+    /** 当前场景里由宿主定义的可用行动；普通卡、旧会话与冲突状态为空。 */
+    val actionOffers: List<ActionOffer> = emptyList(),
     val checkText: String? = null,
     val playEnabled: Boolean = false,
     val playNotice: String? = null,
@@ -48,6 +66,14 @@ data class ChatUiState(
     val input: String = "",
     val streamingText: String = "",
     val trace: InjectionTrace? = null,
+    /** 故事记录：经历、已知线索、状态变化与判定历史。 */
+    val journal: List<StoryJournalSection> = emptyList(),
+    /** 路径上的判定：待叙述的和最近一次。幕后详情按这个列明细。 */
+    val checks: List<StoredCheck> = emptyList(),
+    /** 提供商的上下文预算，幕后详情用它算这一次占了多少。 */
+    val contextTokens: Int = 0,
+    /** 最近一次规则行动的结果句：故事现场显示「最近后果」。 */
+    val recentOutcome: String? = null,
     val error: String? = null,
     val sending: Boolean = false,
     val settling: Boolean = false,
@@ -56,6 +82,17 @@ data class ChatUiState(
 ) {
     /** 准备好之前发送按钮不可用。页面和测试都看 [ready]，避免抢在开场白前面。 */
     fun sendEnabled(): Boolean = ready
+
+    /**
+     * 当前分支上还记得的事。
+     *
+     * 别的分支记住的事，这条路上没发生过，面板上不列。
+     * 事实本身还在库里：切回那条分支，它又该被记起来了。
+     */
+    fun branchMemories(): List<MemoryFact> {
+        val pathIds = messages.map { it.id }.toSet()
+        return memories.filter { BranchFacts.keeps(it.sourceMessageId, pathIds) }
+    }
 }
 
 /**
@@ -72,6 +109,27 @@ class ChatViewModel(
     private var loadedCharacterId = 0L
     private var conversationId = 0L
     private var job: Job? = null
+    private val actionFlow =
+        ChatActionFlow(
+            _state,
+            ActionSession({ conversationId }, { loadedCharacterId }, { card }),
+            runner,
+            { refreshMemories() },
+        )
+
+    /**
+     * 分支操作：切分支、回到选择点之前、重新生成。
+     *
+     * 放在外面，页面状态机才不超函数数阈值。
+     */
+    internal val branches =
+        ChatBranchFlow(
+            _state,
+            BranchSession({ conversationId }, { loadedCharacterId }, { card }),
+            runner,
+            viewModelScope,
+            { refreshMemories() },
+        )
 
     /**
      * 发送期间用户又改了输入框。
@@ -86,7 +144,7 @@ class ChatViewModel(
             card = CardParser.parse(entity.cardJson) ?: return@launch
             loadedCharacterId = characterId
             _state.update { it.copy(characterName = card.name) }
-            backfillWorldBook(characterId)
+            backfillWorldBook(card, characterId, runner.host.books)
             conversationId = conversationOf(characterId)
             // 开场白处理完才允许发送。抢发留下的「还没准备好」到这里清掉；真正的失败留在界面上。
             _state.update {
@@ -98,7 +156,8 @@ class ChatViewModel(
             refreshMemories()
             openTrace()
             runner.host.chat.observeMessages(conversationId).collect { messages ->
-                _state.update { it.copy(messages = messages) }
+                // 消息表变了就重算路径：别的分支不在消息区里，当前这条才是玩家在读的故事。
+                branches.onMessages(messages)
             }
         }
     }
@@ -168,6 +227,18 @@ class ChatViewModel(
                 }
                 refreshMemories()
             }
+    }
+
+    /**
+     * 点一个宿主给出的规则行动：先结算落库，再在事务外发起一次叙述。
+     *
+     * 结算中与叙述中都禁用行动按钮；输入框草稿与正文保留。令牌过期或行动不可用时
+     * 只提示已刷新，不指出隐藏前提。叙述失败不回滚结算，提示结果已保留。
+     */
+    fun act(offer: ActionOffer) {
+        if (conversationId == 0L || _state.value.sending || _state.value.settling) return
+        _state.update { it.copy(settling = true, error = null, playNotice = null, streamingText = "") }
+        job = viewModelScope.launch { actionFlow.run(offer) }
     }
 
     fun stop() {
@@ -253,16 +324,6 @@ class ChatViewModel(
         }
     }
 
-    /**
-     * v2 时代导入的卡，世界书还躺在 card_json 里：这里补进表，之后一律按表取。
-     *
-     * 幂等：表里已经有就不动，免得把之后重新导入的内容冲掉。
-     */
-    private suspend fun backfillWorldBook(characterId: Long) {
-        val embedded = card.characterBook?.let { WorldBookParser.parse(it) } ?: return
-        runner.host.books.ensureForCharacter(characterId, embedded)
-    }
-
     @Suppress("TooGenericExceptionCaught")
     private suspend fun conversationOf(characterId: Long): Long {
         val existing = runner.host.chat.observeConversations(characterId).first()
@@ -302,15 +363,27 @@ class ChatViewModel(
     private suspend fun refreshMemories() {
         val memories = runner.host.memories.listVisible(conversationId)
         val conversation = runner.host.chat.conversation(conversationId)
-        val cells = runner.host.play.cells(conversationId)
-        val check = runner.host.play.latestCheck(conversationId)
+        val snapshot = runner.host.play.read(conversationId)
+        val records = snapshot.records
+        val pending = snapshot.pendingChecks
+        val check = if (pending.isNotEmpty()) pending.last() else snapshot.latestCheck
+        val rows = PlaySheet.rows(snapshot.cells, snapshot.scene.keys)
+        val checks = (pending + listOfNotNull(snapshot.latestCheck)).distinctBy { it.id }
+        val contextTokens = runner.host.providers.firstEnabled()?.contextTokens ?: 0
+        val recent = records.lastOrNull { it.kind == PlayRecordKind.ACTION }?.value?.takeIf { it.isNotBlank() }
         _state.update {
             it.copy(
                 memories = memories,
                 playEnabled = conversation?.playEnabled == true,
-                playRows = PlaySheet.rows(cells),
+                sceneLabel = snapshot.scene.sceneLabel,
+                actionOffers = ActionResolver.offers(snapshot),
+                playRows = rows,
                 checkText = check?.let(PlayCopy::checkLine),
-                checkPending = check?.pendingPrompt == true,
+                checkPending = pending.isNotEmpty(),
+                journal = StoryJournal.sections(records, rows, snapshot.definition),
+                checks = checks,
+                contextTokens = contextTokens,
+                recentOutcome = recent,
             )
         }
     }

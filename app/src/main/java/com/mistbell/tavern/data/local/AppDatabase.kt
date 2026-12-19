@@ -23,6 +23,7 @@ import com.mistbell.tavern.data.local.entity.MessageEntity
 import com.mistbell.tavern.data.local.entity.PlayEntryEntity
 import com.mistbell.tavern.data.local.entity.ProviderEntity
 import com.mistbell.tavern.data.local.entity.SettingEntity
+import com.mistbell.tavern.data.local.entity.StoryBindingEntity
 import com.mistbell.tavern.data.local.entity.WorldBookEntity
 
 /**
@@ -44,8 +45,9 @@ import com.mistbell.tavern.data.local.entity.WorldBookEntity
         BindingEntity::class,
         MemoryEntity::class,
         PlayEntryEntity::class,
+        StoryBindingEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -88,6 +90,7 @@ abstract class AppDatabase : RoomDatabase() {
                     Migrations.MIGRATION_5_6,
                     Migrations.MIGRATION_6_7,
                     Migrations.MIGRATION_7_8,
+                    Migrations.MIGRATION_8_9,
                 )
                 .build()
     }

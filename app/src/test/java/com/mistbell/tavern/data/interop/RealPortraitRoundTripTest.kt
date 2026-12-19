@@ -139,6 +139,10 @@ class RealPortraitRoundTripTest {
         override suspend fun upsert(entity: WorldBookEntity): Long = 1
 
         override suspend fun deleteByCharacter(characterId: Long) = Unit
+
+        override suspend fun listAll(): List<WorldBookEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private companion object {

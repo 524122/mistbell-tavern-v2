@@ -27,6 +27,7 @@ import com.mistbell.tavern.data.play.CellWrite
 import com.mistbell.tavern.data.play.CheckWrite
 import com.mistbell.tavern.data.play.EmptyPlayStore
 import com.mistbell.tavern.data.play.PlayStore
+import com.mistbell.tavern.data.play.pendingCheck
 import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.LedgerRepository
@@ -506,11 +507,12 @@ class TurnRunnerMemoryTest {
             }
         }
 
-    /** 半截回复里已经写完的占位符：落库的是结果句，判定算叙述过，不能下一轮再讲一遍。 */
+    /** 半截回复只写完一条占位符：只确认这一条。结果相同的另一条留着，不能被一起确认。 */
     @Test
-    fun aStoppedReplyWithAFinishedPlaceholderConsumesTheCheck() =
+    fun aStoppedReplyConfirmsOnlyTheIdenticalCheckNamedByTheToken() =
         runTest {
             val play = NarratedPlayStore()
+            play.addPending(VIGOR_LINE)
             play.addPending(VIGOR_LINE)
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             try {
@@ -528,8 +530,8 @@ class TurnRunnerMemoryTest {
                 assertTrue(job.isCancelled)
                 val stored = runner.host.chat.listMessages(CONVERSATION).last { it.role == ASSISTANT }.content
                 assertFalse(stored.contains(TOKEN_OPEN))
-                assertTrue(stored.contains(VIGOR_LINE))
-                assertNull(play.pendingCheck(CONVERSATION))
+                assertEquals(1, Regex(Regex.escape(VIGOR_LINE)).findAll(stored).count())
+                assertEquals(listOf(2L), play.pendingChecks(CONVERSATION).map { it.id })
             } finally {
                 scope.cancel()
             }
@@ -806,8 +808,8 @@ class TurnRunnerMemoryTest {
             return synchronized(lock) { checks.lastOrNull() }
         }
 
-        override suspend fun pendingCheck(conversationId: Long): StoredCheck? {
-            return synchronized(lock) { checks.lastOrNull { it.pendingPrompt } }
+        override suspend fun pendingChecks(conversationId: Long): List<StoredCheck> {
+            return synchronized(lock) { checks.filter { it.pendingPrompt } }
         }
 
         var writes: Int = 0
@@ -816,18 +818,22 @@ class TurnRunnerMemoryTest {
             writes += 1
         }
 
-        override suspend fun saveCheck(write: CheckWrite) {
+        override suspend fun saveCheck(write: CheckWrite): Long {
             writes += 1
+            return 0L
         }
 
-        override suspend fun acknowledgePrompt(
+        override suspend fun acknowledgeNarration(
             conversationId: Long,
-            checkId: Long,
+            checkIds: List<Long>,
+            assistantMessageId: Long,
+            now: Long,
         ) {
+            val targets = checkIds.toSet()
             synchronized(lock) {
                 for (index in checks.indices) {
                     val current = checks[index]
-                    if (current.id <= checkId && current.pendingPrompt) {
+                    if (current.id in targets && current.pendingPrompt) {
                         checks[index] = current.copy(pendingPrompt = false)
                     }
                 }
@@ -913,6 +919,11 @@ class TurnRunnerMemoryTest {
         ) = error("$id $content $traceJson")
 
         override suspend fun deleteById(id: Long) = error("$id")
+
+        override suspend fun updateParent(
+            id: Long,
+            parentId: Long?,
+        ) = error("unused")
     }
 
     private class FakeProviderDao(private val provider: ProviderEntity?) : ProviderDao {
@@ -946,6 +957,10 @@ class TurnRunnerMemoryTest {
         override suspend fun upsert(entity: SettingEntity) = error(entity.key)
 
         override suspend fun deleteByKey(key: String) = error(key)
+
+        override suspend fun listAll(): List<SettingEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private class FakeWorldBookDao(private val book: WorldBookEntity) : WorldBookDao {
@@ -958,6 +973,10 @@ class TurnRunnerMemoryTest {
         override suspend fun upsert(entity: WorldBookEntity): Long = error(entity.bookJson)
 
         override suspend fun deleteByCharacter(characterId: Long) = error("$characterId")
+
+        override suspend fun listAll(): List<WorldBookEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private class FakeBindingDao : BindingDao {
@@ -970,6 +989,8 @@ class TurnRunnerMemoryTest {
             check(conversationId != 0L || kind.isNotEmpty())
             return null
         }
+
+        override suspend fun listAll(): List<BindingEntity> = error("unused")
     }
 
     private class FakeLedgerDao : LedgerDao {
@@ -982,6 +1003,8 @@ class TurnRunnerMemoryTest {
             check(conversationId != 0L || phase.isNotEmpty())
             return null
         }
+
+        override suspend fun listAll(): List<LedgerEntity> = error("unused")
     }
 
     private class FakeMemoryDao(

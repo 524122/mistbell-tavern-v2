@@ -2,8 +2,10 @@ package com.mistbell.tavern.host
 
 import com.mistbell.tavern.data.play.EmptyPlayStore
 import com.mistbell.tavern.data.play.PlayStore
+import com.mistbell.tavern.data.repository.ActionRecorder
 import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.ChatRepository
+import com.mistbell.tavern.data.repository.EmptyActionRecorder
 import com.mistbell.tavern.data.repository.ImmediateTransactions
 import com.mistbell.tavern.data.repository.LedgerRepository
 import com.mistbell.tavern.data.repository.MemoryRepository
@@ -29,6 +31,8 @@ data class TurnHost(
     val ledgers: LedgerRepository,
     val httpClient: OkHttpClient,
     val play: PlayStore = EmptyPlayStore,
+    /** 规则行动记录落在单独的接口上，PlayStore 的函数数才不超阈值。 */
+    val actionLog: ActionRecorder = EmptyActionRecorder,
     /**
      * 一轮里的多次写入要一起提交。
      *

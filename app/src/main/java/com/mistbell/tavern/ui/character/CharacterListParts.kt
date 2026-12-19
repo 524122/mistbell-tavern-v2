@@ -55,6 +55,7 @@ internal fun CharacterListHeader(
         } else {
             CompactWelcome(actions)
         }
+        BuiltInStorySection(entries = state.builtInStories, onStart = actions.onStartBuiltIn)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -146,6 +147,9 @@ private fun HeaderNotices(
     state: CharacterListState,
     noMatches: Boolean,
 ) {
+    state.storyError?.let {
+        NoticeLine(it, MaterialTheme.colorScheme.error)
+    }
     state.importError?.let {
         NoticeLine(it, MaterialTheme.colorScheme.error)
     }

@@ -297,6 +297,11 @@ class PhaseExtractorStaleBatchTest {
         ) = error("unused")
 
         override suspend fun deleteById(id: Long) = error("unused")
+
+        override suspend fun updateParent(
+            id: Long,
+            parentId: Long?,
+        ) = error("unused")
     }
 
     private class ProviderDaoStub(private val provider: ProviderEntity) : ProviderDao {
@@ -330,6 +335,10 @@ class PhaseExtractorStaleBatchTest {
         override suspend fun upsert(entity: SettingEntity) = error("unused")
 
         override suspend fun deleteByKey(key: String) = error("unused")
+
+        override suspend fun listAll(): List<SettingEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private class WorldBookDaoStub : WorldBookDao {
@@ -340,6 +349,10 @@ class PhaseExtractorStaleBatchTest {
         override suspend fun upsert(entity: WorldBookEntity): Long = error("unused")
 
         override suspend fun deleteByCharacter(characterId: Long) = error("unused")
+
+        override suspend fun listAll(): List<WorldBookEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private class BindingDaoStub : BindingDao {
@@ -349,6 +362,8 @@ class PhaseExtractorStaleBatchTest {
             conversationId: Long,
             kind: String,
         ): BindingEntity? = null
+
+        override suspend fun listAll(): List<BindingEntity> = error("unused")
     }
 
     private class LedgerDaoStub : LedgerDao {
@@ -363,6 +378,8 @@ class PhaseExtractorStaleBatchTest {
             conversationId: Long,
             phase: String,
         ): LedgerEntity? = null
+
+        override suspend fun listAll(): List<LedgerEntity> = error("unused")
     }
 
     private class MemoryDaoStub(private val inserted: MutableList<MemoryEntity>) : MemoryDao {

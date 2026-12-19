@@ -1,10 +1,13 @@
 package com.mistbell.tavern.capability
 
+import com.mistbell.tavern.capability.scene.CheckSpec
+
 /**
  * 内置的一次检定。
  *
  * 随机数只从回合种子来，时钟不参与，同一条种子能重放。
  * 成功或失败都由这里改状态，不读模型写的数字。
+ * 旧演示的「探路」保留原样；故事行动的检定由行动定义给出属性与难度，公式仍是宿主内置这一套。
  */
 object SkillCheck {
     private const val FACES = 20
@@ -22,6 +25,14 @@ object SkillCheck {
         val changes: String,
     )
 
+    /** 一次故事行动检定的掷骰结果；写哪些状态由行动定义的另一半决定。 */
+    data class CheckRoll(
+        val roll: Int,
+        val difficulty: Int,
+        val modifier: Int,
+        val success: Boolean,
+    )
+
     fun resolve(
         cells: List<StateCell>,
         seed: Long,
@@ -35,10 +46,29 @@ object SkillCheck {
         return Outcome(roll, BuiltInPlay.DIFFICULTY, modifier, success, writes, changes)
     }
 
+    /**
+     * 按行动定义给的属性与难度掷一次检定。
+     *
+     * 属性的当前值（缺省用键表默认值）除以 10 作为调整值，沿用内置公式。
+     */
+    fun roll(
+        cells: List<StateCell>,
+        keys: List<StateKey>,
+        seed: Long,
+        spec: CheckSpec,
+    ): CheckRoll {
+        val key = keys.firstOrNull { it.path == spec.attribute }
+        val raw = cells.firstOrNull { it.path == spec.attribute }?.value ?: key?.defaultValue ?: "0"
+        val modifier = ((raw.toLongOrNull() ?: 0L) / STEP_DIVISOR).toInt()
+        val rolled = roll(seed)
+        return CheckRoll(rolled, spec.difficulty, modifier, rolled + modifier >= spec.difficulty)
+    }
+
     fun prose(check: StoredCheck): String {
         val verdict = if (check.success) "成功" else "失败"
         val tail = if (check.changes.isEmpty()) "" else check.changes
-        return BuiltInPlay.CHECK_NAME +
+        val name = check.name.ifBlank { BuiltInPlay.CHECK_NAME }
+        return name +
             "：掷出 " + check.roll +
             "，调整 +" + check.modifier +
             "，难度 " + check.difficulty +

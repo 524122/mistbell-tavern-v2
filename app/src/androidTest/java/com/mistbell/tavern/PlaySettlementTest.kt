@@ -11,10 +11,12 @@ import com.mistbell.tavern.data.local.entity.CharacterEntity
 import com.mistbell.tavern.data.local.entity.ConversationEntity
 import com.mistbell.tavern.data.local.entity.PlayEntryEntity
 import com.mistbell.tavern.data.play.CellWrite
+import com.mistbell.tavern.data.repository.ChatPlayPaths
 import com.mistbell.tavern.data.repository.PlayRepository
 import com.mistbell.tavern.data.repository.RoomTransactionRunner
 import com.mistbell.tavern.host.PlayAction
 import com.mistbell.tavern.host.PlayActions
+import com.mistbell.tavern.story.BuiltInStories
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,7 +26,7 @@ import org.junit.runner.RunWith
 import java.util.UUID
 
 /**
- * 用真的 Room 事务跑结算。假存储的回滚证明不了先删后插会不会把旧行丢掉。
+ * 用真的 Room 事务跑结算。假存储的回滚证明不了写入半路失败会不会留下半次结算。
  *
  * 库文件是这次测试自己建的，关掉时只删它，不动用户的 mistbell.db。
  */
@@ -35,11 +37,7 @@ class PlaySettlementTest {
         runBlocking {
             onDatabase { database ->
                 val conversationId = seed(database, BuiltInPlay.VIGOR, BuiltInPlay.VIGOR_DEFAULT)
-                val failing =
-                    PlayRepository(
-                        CheckInsertFails(database.playDao()),
-                        RoomTransactionRunner(database),
-                    )
+                val failing = repository(database, CheckInsertFails(database.playDao()))
                 try {
                     PlayActions.run(failing, conversationId, PlayAction.Probe, failingSeed(), NOW)
                     fail("判定没写上时应当抛出，不能留下半次结算")
@@ -47,23 +45,20 @@ class PlaySettlementTest {
                     assertEquals(CHECK_FAILED, error.message)
                 }
 
-                val stored = PlayRepository(database.playDao(), RoomTransactionRunner(database))
+                val stored = repository(database)
                 val vigor = stored.cells(conversationId).first { it.path == BuiltInPlay.VIGOR }.value
                 assertEquals(BuiltInPlay.VIGOR_DEFAULT, vigor)
                 assertNull(stored.latestCheck(conversationId))
             }
         }
 
+    /** 追加写失败时旧值还在：新事件没落库，根上的旧值仍是这条路径的唯一状态。 */
     @Test
-    fun deleteThenFailedInsertKeepsTheOldCoin() =
+    fun failedCellInsertKeepsTheOldCoin() =
         runBlocking {
             onDatabase { database ->
                 val conversationId = seed(database, BuiltInPlay.COIN, OLD_COIN)
-                val failing =
-                    PlayRepository(
-                        DeleteThenFails(database.playDao()),
-                        RoomTransactionRunner(database),
-                    )
+                val failing = repository(database, RejectNextCoin(database.playDao()))
                 try {
                     PlayActions.run(
                         failing,
@@ -72,16 +67,24 @@ class PlaySettlementTest {
                         SEED,
                         NOW,
                     )
-                    fail("新值没写上时应当抛出，不能把旧值删掉")
+                    fail("新值没写上时应当抛出，不能把旧值弄丢")
                 } catch (error: IllegalStateException) {
                     assertEquals(CELL_FAILED, error.message)
                 }
 
-                val stored = PlayRepository(database.playDao(), RoomTransactionRunner(database))
+                val stored = repository(database)
                 val coin = stored.cells(conversationId).first { it.path == BuiltInPlay.COIN }.value
                 assertEquals(OLD_COIN, coin)
             }
         }
+
+    private fun repository(
+        database: AppDatabase,
+        dao: PlayDao = database.playDao(),
+    ): PlayRepository {
+        val paths = ChatPlayPaths(database.conversationDao(), database.messageDao())
+        return PlayRepository(dao, paths, RoomTransactionRunner(database), BuiltInStories)
+    }
 
     private suspend fun onDatabase(block: suspend (AppDatabase) -> Unit) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -113,7 +116,7 @@ class PlaySettlementTest {
                     updatedAt = NOW,
                 ),
             )
-        PlayRepository(database.playDao(), RoomTransactionRunner(database)).saveCell(
+        repository(database).saveCell(
             CellWrite(
                 conversationId = conversationId,
                 cell = StateCell(path, value),
@@ -142,16 +145,12 @@ class PlaySettlementTest {
         }
     }
 
-    private class DeleteThenFails(
+    private class RejectNextCoin(
         private val real: PlayDao,
     ) : PlayDao by real {
-        override suspend fun deleteCell(
-            conversationId: Long,
-            kind: String,
-            path: String,
-        ) {
-            real.deleteCell(conversationId, kind, path)
-            error(CELL_FAILED)
+        override suspend fun insert(entity: PlayEntryEntity): Long {
+            if (entity.kind == "cell" && entity.valueText == NEXT_COIN) error(CELL_FAILED)
+            return real.insert(entity)
         }
     }
 

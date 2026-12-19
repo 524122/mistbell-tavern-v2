@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.Flow
  * 所以消息排序以 id 作为并列时的第二关键字（旧的评测替身库踩过时间戳并列的问题）。
  */
 class ChatRepository(
-    private val conversationDao: ConversationDao,
+    internal val conversationDao: ConversationDao,
     internal val messageDao: MessageDao,
     internal val transactions: TransactionRunner = ImmediateTransactions,
 ) {

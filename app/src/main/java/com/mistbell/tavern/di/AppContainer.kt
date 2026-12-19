@@ -3,21 +3,30 @@ package com.mistbell.tavern.di
 import android.content.Context
 import com.mistbell.tavern.data.avatar.AvatarStore
 import com.mistbell.tavern.data.avatar.retainedPortraitKeys
+import com.mistbell.tavern.data.backup.BackupRepository
+import com.mistbell.tavern.data.backup.BackupTables
+import com.mistbell.tavern.data.backup.RoomBackupExtraWriter
+import com.mistbell.tavern.data.backup.RoomBackupStore
+import com.mistbell.tavern.data.backup.RoomBackupWriter
 import com.mistbell.tavern.data.local.AppDatabase
 import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.CharacterRepository
+import com.mistbell.tavern.data.repository.ChatPlayPaths
 import com.mistbell.tavern.data.repository.ChatRepository
 import com.mistbell.tavern.data.repository.LedgerRepository
 import com.mistbell.tavern.data.repository.MemoryRepository
 import com.mistbell.tavern.data.repository.PlayRepository
 import com.mistbell.tavern.data.repository.ProviderRepository
+import com.mistbell.tavern.data.repository.RoomActionRecorder
 import com.mistbell.tavern.data.repository.RoomTransactionRunner
 import com.mistbell.tavern.data.repository.SettingsRepository
+import com.mistbell.tavern.data.repository.StoryLauncher
 import com.mistbell.tavern.data.repository.WorldBookRepository
 import com.mistbell.tavern.data.secure.KeystoreSecretStore
 import com.mistbell.tavern.data.secure.SecretStore
 import com.mistbell.tavern.host.TurnHost
 import com.mistbell.tavern.host.TurnRunner
+import com.mistbell.tavern.story.BuiltInStories
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -67,10 +76,46 @@ class AppContainer(context: Context) {
     }
 
     val playRepository: PlayRepository by lazy {
-        PlayRepository(database.playDao(), RoomTransactionRunner(database))
+        val paths = ChatPlayPaths(database.conversationDao(), database.messageDao())
+        PlayRepository(database.playDao(), paths, RoomTransactionRunner(database), BuiltInStories)
+    }
+
+    /** 宿主发起的示范故事入口：只有界面点「开始」才创建内置角色、会话与绑定。 */
+    val storyLauncher: StoryLauncher by lazy {
+        StoryLauncher(
+            characters = characterRepository,
+            chat = chatRepository,
+            play = playRepository,
+            settings = settingsRepository,
+            transactions = RoomTransactionRunner(database),
+        )
     }
 
     val bindingRepository: BindingRepository by lazy { BindingRepository(database.bindingDao()) }
+
+    /** 备份与恢复：整库导出，以及合并或覆盖式恢复。 */
+    val backupRepository: BackupRepository by lazy {
+        val tables =
+            BackupTables(
+                characters = database.characterDao(),
+                conversations = database.conversationDao(),
+                messages = database.messageDao(),
+                memories = database.memoryDao(),
+                worldBooks = database.worldBookDao(),
+                bindings = database.bindingDao(),
+                play = database.playDao(),
+                ledgers = database.ledgerDao(),
+                settings = database.settingsDao(),
+            )
+        BackupRepository(
+            store = RoomBackupStore(tables),
+            writer = RoomBackupWriter(tables),
+            extras = RoomBackupExtraWriter(tables),
+            avatars = avatarStore,
+            transactions = RoomTransactionRunner(database),
+            awaitImportReady = ::awaitImportRecovery,
+        )
+    }
 
     val ledgerRepository: LedgerRepository by lazy { LedgerRepository(database.ledgerDao()) }
 
@@ -91,6 +136,7 @@ class AppContainer(context: Context) {
                 ledgers = ledgerRepository,
                 httpClient = httpClient,
                 play = playRepository,
+                actionLog = RoomActionRecorder(database.playDao()),
                 transactions = RoomTransactionRunner(database),
             ),
             appScope,
