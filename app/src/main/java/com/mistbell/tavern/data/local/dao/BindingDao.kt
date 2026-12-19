@@ -18,4 +18,8 @@ interface BindingDao {
         conversationId: Long,
         kind: String,
     ): BindingEntity?
+
+    /** 全部资料绑定。导出备份时用，停用与多条绑定都要带走。 */
+    @Query("SELECT * FROM bindings ORDER BY id ASC")
+    suspend fun listAll(): List<BindingEntity>
 }

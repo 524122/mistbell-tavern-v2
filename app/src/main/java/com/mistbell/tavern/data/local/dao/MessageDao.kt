@@ -35,4 +35,15 @@ interface MessageDao {
 
     @Query("DELETE FROM messages WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    /**
+     * 改这句的上一句。
+     *
+     * 恢复备份时用：消息按来源 id 重新插入后，上一句要指到新的行。
+     */
+    @Query("UPDATE messages SET parent_id = :parentId WHERE id = :id")
+    suspend fun updateParent(
+        id: Long,
+        parentId: Long?,
+    )
 }

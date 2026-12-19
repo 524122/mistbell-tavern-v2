@@ -211,6 +211,11 @@ class GreetingSeedTest {
         ) = Unit
 
         override suspend fun deleteById(id: Long) = Unit
+
+        override suspend fun updateParent(
+            id: Long,
+            parentId: Long?,
+        ) = error("unused")
     }
 
     private class Conversations : ConversationDao {

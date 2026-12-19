@@ -51,6 +51,11 @@ internal class StoryEvalMessages : MessageDao {
     override suspend fun deleteById(id: Long) {
         rows.removeAll { it.id == id }
     }
+
+    override suspend fun updateParent(
+        id: Long,
+        parentId: Long?,
+    ) = error("unused")
 }
 
 internal class StoryEvalConversations(

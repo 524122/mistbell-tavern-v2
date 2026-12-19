@@ -36,6 +36,10 @@ class WorldBookRepositoryTest {
         }
 
         fun rowCount(): Int = rows.size
+
+        override suspend fun listAll(): List<WorldBookEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     @Test

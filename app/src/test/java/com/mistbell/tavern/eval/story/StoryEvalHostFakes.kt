@@ -49,6 +49,10 @@ internal class StoryEvalSettings : SettingsDao {
     override suspend fun deleteByKey(key: String) {
         values.remove(key)
     }
+
+    override suspend fun listAll(): List<SettingEntity> = error("unused")
+
+    override suspend fun deleteAll() = error("unused")
 }
 
 internal class StoryEvalMemories : MemoryDao {
@@ -85,6 +89,10 @@ internal class StoryEvalBooks : WorldBookDao {
     override suspend fun upsert(entity: WorldBookEntity): Long = entity.id
 
     override suspend fun deleteByCharacter(characterId: Long) = Unit
+
+    override suspend fun listAll(): List<WorldBookEntity> = error("unused")
+
+    override suspend fun deleteAll() = error("unused")
 }
 
 internal class StoryEvalBindings : BindingDao {
@@ -94,6 +102,8 @@ internal class StoryEvalBindings : BindingDao {
         conversationId: Long,
         kind: String,
     ): BindingEntity? = null
+
+    override suspend fun listAll(): List<BindingEntity> = error("unused")
 }
 
 internal class StoryEvalLedgers : LedgerDao {
@@ -108,6 +118,8 @@ internal class StoryEvalLedgers : LedgerDao {
         conversationId: Long,
         phase: String,
     ): LedgerEntity? = rows.lastOrNull { it.conversationId == conversationId && it.phase == phase }
+
+    override suspend fun listAll(): List<LedgerEntity> = error("unused")
 }
 
 internal class StoryEvalSecrets(

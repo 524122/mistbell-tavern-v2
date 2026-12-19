@@ -285,6 +285,10 @@ class CharacterListViewModelTest {
         override suspend fun upsert(entity: WorldBookEntity): Long = 0
 
         override suspend fun deleteByCharacter(characterId: Long) = Unit
+
+        override suspend fun listAll(): List<WorldBookEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private companion object {

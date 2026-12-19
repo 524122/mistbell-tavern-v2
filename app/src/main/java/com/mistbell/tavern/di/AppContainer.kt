@@ -3,6 +3,11 @@ package com.mistbell.tavern.di
 import android.content.Context
 import com.mistbell.tavern.data.avatar.AvatarStore
 import com.mistbell.tavern.data.avatar.retainedPortraitKeys
+import com.mistbell.tavern.data.backup.BackupRepository
+import com.mistbell.tavern.data.backup.BackupTables
+import com.mistbell.tavern.data.backup.RoomBackupExtraWriter
+import com.mistbell.tavern.data.backup.RoomBackupStore
+import com.mistbell.tavern.data.backup.RoomBackupWriter
 import com.mistbell.tavern.data.local.AppDatabase
 import com.mistbell.tavern.data.repository.BindingRepository
 import com.mistbell.tavern.data.repository.CharacterRepository
@@ -87,6 +92,30 @@ class AppContainer(context: Context) {
     }
 
     val bindingRepository: BindingRepository by lazy { BindingRepository(database.bindingDao()) }
+
+    /** 备份与恢复：整库导出，以及合并或覆盖式恢复。 */
+    val backupRepository: BackupRepository by lazy {
+        val tables =
+            BackupTables(
+                characters = database.characterDao(),
+                conversations = database.conversationDao(),
+                messages = database.messageDao(),
+                memories = database.memoryDao(),
+                worldBooks = database.worldBookDao(),
+                bindings = database.bindingDao(),
+                play = database.playDao(),
+                ledgers = database.ledgerDao(),
+                settings = database.settingsDao(),
+            )
+        BackupRepository(
+            store = RoomBackupStore(tables),
+            writer = RoomBackupWriter(tables),
+            extras = RoomBackupExtraWriter(tables),
+            avatars = avatarStore,
+            transactions = RoomTransactionRunner(database),
+            awaitImportReady = ::awaitImportRecovery,
+        )
+    }
 
     val ledgerRepository: LedgerRepository by lazy { LedgerRepository(database.ledgerDao()) }
 
