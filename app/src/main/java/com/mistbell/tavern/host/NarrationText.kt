@@ -9,6 +9,10 @@ import com.mistbell.tavern.data.story.StoryOptions
  * 缺句时按判定顺序补在正文末尾。选项标签另行清洗，结果句不能落进玩家要说的话里。
  *
  * 两条判定的结果句可以完全相同。去重和确认都按判定 id 算，不能因为文字相同就并成一条。
+ *
+ * 一句结果句也可能是另一句的开头：变更说明为空的那句，就是同样掷骰句的前缀。
+ * 同一位置只留最长的那句，短句被整句盖住时它的字还在正文里，也算讲过；
+ * 没留在正文里的句子不算讲过，正文末尾照旧补上。
  */
 internal object NarrationText {
     private const val OPEN = "[[check:"
@@ -41,7 +45,8 @@ internal object NarrationText {
         choices: List<String>,
         checks: List<StoredCheck>,
     ): List<String> {
-        val sentences = checks.map { SkillCheck.prose(it) }
+        // 先删长的：短句是长句的前缀，先删短的会把长句的开头挖掉，长句就删不干净了。
+        val sentences = checks.map { SkillCheck.prose(it) }.sortedByDescending { it.length }
         return choices
             .map { label ->
                 var text = TOKEN.replace(label) { "" }
@@ -79,18 +84,17 @@ internal object NarrationText {
             appendMissing: Boolean,
         ): String {
             val cleaned = hideIncomplete(text)
-            val spans = place(cleaned)
-            val kept = spans.filter { it.keep }.map { it.id }.toSet()
-            val stitched = stitch(cleaned, spans)
-            return if (appendMissing) withMissing(stitched, kept) else stitched
+            val stitched = stitch(cleaned, place(cleaned))
+            return if (appendMissing) withMissing(stitched.text, stitched.covered) else stitched.text
         }
 
         fun covered(
             text: String,
             appendMissing: Boolean,
         ): Set<Long> {
-            val kept = place(hideIncomplete(text)).filter { it.keep }.map { it.id }.toSet()
-            return if (appendMissing) checks.map { it.id }.toSet() else kept
+            val cleaned = hideIncomplete(text)
+            val stitched = stitch(cleaned, place(cleaned))
+            return if (appendMissing) checks.map { it.id }.toSet() else stitched.covered
         }
 
         private fun place(text: String): List<Span> {
@@ -166,37 +170,63 @@ internal object NarrationText {
             return found
         }
 
+        /**
+         * 把 span 拼回正文，同一位置只留最长的那句。
+         *
+         * 短句是长句的前缀时，两处都命中同一个位置。先写短的，长句就只剩一句残话，
+         * 而长句照样算讲过：状态就按着一句没写全的话结算了。
+         */
         private fun stitch(
             text: String,
             spans: List<Span>,
-        ): String {
+        ): Stitched {
             val byId = checks.associateBy { it.id }
             val out = StringBuilder()
+            val written = mutableListOf<Long>()
             var cursor = 0
-            spans.sortedBy { it.start }.forEach { span ->
+            spans.sortedWith(compareBy<Span>({ it.start }, { -it.length })).forEach { span ->
                 if (span.start >= cursor) {
                     out.append(text, cursor, span.start)
-                    if (span.keep) out.append(byId[span.id]?.let(SkillCheck::prose).orEmpty())
+                    if (span.keep) {
+                        out.append(byId[span.id]?.let(SkillCheck::prose).orEmpty())
+                        written += span.id
+                    }
                     cursor = span.end
                 }
             }
             if (cursor < text.length) out.append(text, cursor, text.length)
-            return out.toString()
+            // 短句被长句整句盖住时，它的字还在正文里，也算讲过。
+            // 完全一样的结果句不算：两条判定不能因为文字相同并成一条。
+            val sentences = written.mapNotNull { byId[it] }.map { SkillCheck.prose(it) }
+            val covered = written.toMutableSet()
+            checks.forEach { check ->
+                if (check.id !in covered) {
+                    val sentence = SkillCheck.prose(check)
+                    if (sentences.any { it != sentence && it.contains(sentence) }) covered += check.id
+                }
+            }
+            return Stitched(out.toString(), covered)
         }
 
         private fun withMissing(
             prose: String,
-            kept: Set<Long>,
+            covered: Set<Long>,
         ): String {
             var result = prose
             checks.forEach { check ->
-                if (check.id !in kept) {
+                if (check.id !in covered) {
                     val sentence = SkillCheck.prose(check)
                     result = if (result.isEmpty()) sentence else result + "\n\n" + sentence
                 }
             }
             return result
         }
+
+        /** 拼好的正文，以及真正留在正文里的判定 id。 */
+        private data class Stitched(
+            val text: String,
+            val covered: Set<Long>,
+        )
     }
 
     private class Span(
@@ -204,5 +234,7 @@ internal object NarrationText {
         val end: Int,
         val id: Long,
         val keep: Boolean,
-    )
+    ) {
+        val length: Int get() = end - start
+    }
 }
