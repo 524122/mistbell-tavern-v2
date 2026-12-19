@@ -74,7 +74,9 @@ class PlayRepositoryTest {
             assertNull(conflict.sceneLabel)
             dao.insert(entry(kind = "cell", path = BuiltInPlay.VIGOR, value = "65", anchor = null))
             val withCell = PlayRepository(dao, paths, ImmediateTransactions, StoryCatalog { null }).scene(CONVERSATION)
-            assertEquals(listOf(BuiltInPlay.VIGOR), withCell.keys.map { it.path })
+            // 键表是完整目录：故事定义读不出来时退到内置表，
+            // 提示词要哪几个键由组装层自己过滤，玩家栏照着目录显示已结算的状态。
+            assertEquals(BuiltInPlay.keys, withCell.keys)
         }
 
     @Test

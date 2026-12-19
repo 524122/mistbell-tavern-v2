@@ -30,7 +30,12 @@ data class PlayLogEvent(
     val check: StoredCheck? = null,
 )
 
-/** 场景解析结果。sceneId 为空时可能是没有绑定故事，也可能是条件冲突，由 conflict 区分。 */
+/**
+ * 场景解析结果。sceneId 为空时可能是没有绑定故事，也可能是条件冲突，由 conflict 区分。
+ *
+ * [keys] 是**完整目录**，不做过滤：玩家栏照着它显示已经结算的状态。
+ * 提示词要哪几个键，由组装提示词的那一层自己挑。
+ */
 data class SceneState(
     val binding: StoryBinding? = null,
     val sceneId: String? = null,
