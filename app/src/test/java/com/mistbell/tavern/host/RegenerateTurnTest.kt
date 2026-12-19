@@ -262,6 +262,11 @@ class RegenerateTurnTest {
         ) = error("$id")
 
         override suspend fun deleteById(id: Long) = error("$id")
+
+        override suspend fun updateParent(
+            id: Long,
+            parentId: Long?,
+        ) = error("$id")
     }
 
     private class FakeProviderDao(private val provider: ProviderEntity) : ProviderDao {
@@ -295,6 +300,10 @@ class RegenerateTurnTest {
         override suspend fun upsert(entity: SettingEntity) = error(entity.key)
 
         override suspend fun deleteByKey(key: String) = error(key)
+
+        override suspend fun listAll(): List<SettingEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private class FakeWorldBookDao : WorldBookDao {
@@ -305,6 +314,10 @@ class RegenerateTurnTest {
         override suspend fun upsert(entity: WorldBookEntity): Long = error(entity.bookJson)
 
         override suspend fun deleteByCharacter(characterId: Long) = error("$characterId")
+
+        override suspend fun listAll(): List<WorldBookEntity> = error("unused")
+
+        override suspend fun deleteAll() = error("unused")
     }
 
     private class FakeBindingDao : BindingDao {
@@ -314,6 +327,8 @@ class RegenerateTurnTest {
             conversationId: Long,
             kind: String,
         ): BindingEntity? = null
+
+        override suspend fun listAll(): List<BindingEntity> = error("unused")
     }
 
     private class FakeLedgerDao : LedgerDao {
@@ -323,6 +338,8 @@ class RegenerateTurnTest {
             conversationId: Long,
             phase: String,
         ): LedgerEntity? = null
+
+        override suspend fun listAll(): List<LedgerEntity> = error("unused")
     }
 
     private class FakeMemoryDao : MemoryDao {

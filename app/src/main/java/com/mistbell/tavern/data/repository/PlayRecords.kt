@@ -3,7 +3,6 @@ package com.mistbell.tavern.data.repository
 import com.mistbell.tavern.capability.BuiltInPlay
 import com.mistbell.tavern.capability.StateBook
 import com.mistbell.tavern.capability.StoredCheck
-import com.mistbell.tavern.capability.confirmablePublicKeys
 import com.mistbell.tavern.capability.scene.FoldedPlay
 import com.mistbell.tavern.capability.scene.PlayEventKind
 import com.mistbell.tavern.capability.scene.PlayLogEvent
@@ -168,6 +167,16 @@ internal fun transitionEntry(
 
 internal fun StoryBindingEntity.toBinding(): StoryBinding = StoryBinding(storyId, storyVersion, storyDigest)
 
+/**
+ * 当前场景与键表。
+ *
+ * 键表给的是**完整目录**，这里不做过滤：玩家栏照着目录显示已经结算的状态，
+ * 包括只给玩家看的键。场景对不上或故事版本不可用时，提示词那一层再按
+ * 「已经写过、又能确认公开」过滤（见 [playPromptOf]）。
+ *
+ * 早先在这里就把键表过滤了，玩家栏跟着一起丢状态：
+ * 场景链一冲突，已经写下的足迹就从栏上消失，而格子还在折叠结果里。
+ */
 internal fun sceneOf(
     stored: StoryBinding?,
     definition: StoryDefinition?,
@@ -179,13 +188,13 @@ internal fun sceneOf(
             SceneState(
                 binding = stored,
                 conflict = STORY_UNAVAILABLE,
-                keys = confirmablePublicKeys(folded.cells),
+                keys = BuiltInPlay.keys,
             )
         folded.conflict != null ->
             SceneState(
                 binding = stored,
                 conflict = folded.conflict,
-                keys = confirmablePublicKeys(folded.cells, definition.keys),
+                keys = definition.keys,
             )
         else -> SceneState(stored, folded.sceneId, folded.sceneLabel, null, definition.keys)
     }

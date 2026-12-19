@@ -18,4 +18,8 @@ interface LedgerDao {
         conversationId: Long,
         phase: String,
     ): LedgerEntity?
+
+    /** 全部账本。导出备份时用。 */
+    @Query("SELECT * FROM ledgers ORDER BY id ASC")
+    suspend fun listAll(): List<LedgerEntity>
 }

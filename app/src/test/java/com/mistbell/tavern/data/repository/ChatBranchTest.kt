@@ -91,6 +91,11 @@ class ChatBranchTest {
         ) = error("$id")
 
         override suspend fun deleteById(id: Long) = error("$id")
+
+        override suspend fun updateParent(
+            id: Long,
+            parentId: Long?,
+        ) = error("$id")
     }
 
     private class ConversationStore : ConversationDao {

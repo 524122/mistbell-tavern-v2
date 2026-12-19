@@ -16,7 +16,7 @@ import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * 聊天顶栏。角色名只占一行，放不下就省略。
- * 记得和注入溯源从「更多」进。玩家不用先找一个开关才能说话。
+ * 故事记录与幕后详情从「更多」进。玩家不用先找一个开关才能说话。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,17 +36,16 @@ internal fun ChatTopBar(
         },
         navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
         actions = {
-            ChatOverflow(state.branchMemories().size, panels, onPanels)
+            ChatOverflow(panels, onPanels)
         },
     )
 }
 
 /**
- * 记得和注入溯源从这里进。点开一块时把另一块关上。
+ * 故事记录和幕后详情从这里进。点开一块时把另一块关上。
  */
 @Composable
 private fun ChatOverflow(
-    memoryCount: Int,
     panels: OpenPanels,
     onPanels: (OpenPanels) -> Unit,
 ) {
@@ -59,12 +58,12 @@ private fun ChatOverflow(
         TextButton(onClick = { expanded = true }) { Text(ChatBarCopy.MORE) }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text(ChatBarCopy.memory(memoryCount, panels.memory)) },
-                onClick = { pick(OpenPanels(memory = !panels.memory, trace = false)) },
+                text = { Text(ChatBarCopy.journal(panels.journal)) },
+                onClick = { pick(OpenPanels(journal = !panels.journal, behind = false)) },
             )
             DropdownMenuItem(
-                text = { Text(ChatBarCopy.trace(panels.trace)) },
-                onClick = { pick(OpenPanels(memory = false, trace = !panels.trace)) },
+                text = { Text(ChatBarCopy.behind(panels.behind)) },
+                onClick = { pick(OpenPanels(journal = false, behind = !panels.behind)) },
             )
         }
     }

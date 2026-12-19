@@ -20,4 +20,16 @@ interface SettingsDao {
 
     @Query("DELETE FROM settings WHERE `key` = :key")
     suspend fun deleteByKey(key: String)
+
+    /** 全部公开设置。导出备份时用；密钥不在这里，它在系统 Keystore 里。 */
+    @Query("SELECT * FROM settings ORDER BY `key` ASC")
+    suspend fun listAll(): List<SettingEntity>
+
+    /**
+     * 清空设置。覆盖恢复时用。
+     *
+     * 设置表没有外键，删角色带不走它，只能自己清。
+     */
+    @Query("DELETE FROM settings")
+    suspend fun deleteAll()
 }

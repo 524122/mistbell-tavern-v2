@@ -54,6 +54,7 @@ class PlayRepository(
             definition = definition,
             activeLeafId = paths.activeLeafId(conversationId),
             revision = folded.revision,
+            records = orderedByPath(rows, path).mapNotNull { it.toPlayRecord() },
         )
     }
 

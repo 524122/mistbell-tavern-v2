@@ -3,8 +3,12 @@ package com.mistbell.tavern.ui.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mistbell.tavern.capability.PlayCopy
+import com.mistbell.tavern.capability.PlayRecordKind
 import com.mistbell.tavern.capability.PlayRow
 import com.mistbell.tavern.capability.PlaySheet
+import com.mistbell.tavern.capability.StoredCheck
+import com.mistbell.tavern.capability.StoryJournal
+import com.mistbell.tavern.capability.StoryJournalSection
 import com.mistbell.tavern.capability.scene.ActionOffer
 import com.mistbell.tavern.capability.scene.ActionResolver
 import com.mistbell.tavern.core.Phase
@@ -62,6 +66,14 @@ data class ChatUiState(
     val input: String = "",
     val streamingText: String = "",
     val trace: InjectionTrace? = null,
+    /** 故事记录：经历、已知线索、状态变化与判定历史。 */
+    val journal: List<StoryJournalSection> = emptyList(),
+    /** 路径上的判定：待叙述的和最近一次。幕后详情按这个列明细。 */
+    val checks: List<StoredCheck> = emptyList(),
+    /** 提供商的上下文预算，幕后详情用它算这一次占了多少。 */
+    val contextTokens: Int = 0,
+    /** 最近一次规则行动的结果句：故事现场显示「最近后果」。 */
+    val recentOutcome: String? = null,
     val error: String? = null,
     val sending: Boolean = false,
     val settling: Boolean = false,
@@ -352,17 +364,26 @@ class ChatViewModel(
         val memories = runner.host.memories.listVisible(conversationId)
         val conversation = runner.host.chat.conversation(conversationId)
         val snapshot = runner.host.play.read(conversationId)
+        val records = snapshot.records
         val pending = snapshot.pendingChecks
         val check = if (pending.isNotEmpty()) pending.last() else snapshot.latestCheck
+        val rows = PlaySheet.rows(snapshot.cells, snapshot.scene.keys)
+        val checks = (pending + listOfNotNull(snapshot.latestCheck)).distinctBy { it.id }
+        val contextTokens = runner.host.providers.firstEnabled()?.contextTokens ?: 0
+        val recent = records.lastOrNull { it.kind == PlayRecordKind.ACTION }?.value?.takeIf { it.isNotBlank() }
         _state.update {
             it.copy(
                 memories = memories,
                 playEnabled = conversation?.playEnabled == true,
                 sceneLabel = snapshot.scene.sceneLabel,
                 actionOffers = ActionResolver.offers(snapshot),
-                playRows = PlaySheet.rows(snapshot.cells, snapshot.scene.keys),
+                playRows = rows,
                 checkText = check?.let(PlayCopy::checkLine),
                 checkPending = pending.isNotEmpty(),
+                journal = StoryJournal.sections(records, rows, snapshot.definition),
+                checks = checks,
+                contextTokens = contextTokens,
+                recentOutcome = recent,
             )
         }
     }

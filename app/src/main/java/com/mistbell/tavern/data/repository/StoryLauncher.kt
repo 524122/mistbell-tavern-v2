@@ -76,8 +76,17 @@ class StoryLauncher(
 
     private fun markerKey(key: String): String = MARKER_PREFIX + key
 
-    private companion object {
-        const val UNKNOWN_STORY = "没有这个内置故事"
+    companion object {
+        private const val UNKNOWN_STORY = "没有这个内置故事"
+
         const val MARKER_PREFIX = "builtin_story."
+
+        /**
+         * 这个设置是不是指向内置故事对应的角色。
+         *
+         * 备份恢复时角色 id 会重映射，指向角色的设置要跟着换，
+         * 不然内置故事入口会指向别的角色。备份层靠这个判断值的语义。
+         */
+        fun isCharacterMarker(key: String): Boolean = key.startsWith(MARKER_PREFIX)
     }
 }

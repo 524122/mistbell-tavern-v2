@@ -43,6 +43,8 @@ data class StoredCheck(
  *
  * 绑定故事且场景可判定：带场景名、故事定义的键与全部未叙述判定，旧开关关着也带。
  * 绑定存在但场景冲突或版本不可用：不猜场景。键表只含已保存且能确认公开的格子，不补默认属性。待叙述判定照常交出。
+ * 场景自己的键表始终是完整目录（见 [SceneState.keys]），过滤只在这一层做：
+ * 玩家栏要照着完整目录显示已经结算的状态，不能跟着提示词一起丢。
  * 旧会话玩法开着：按旧语义注入内置状态表；只挂着判定时只讲判定，不补默认状态。
  */
 fun playPromptOf(
@@ -69,7 +71,9 @@ fun playPromptOf(
                     checks = pending,
                     include = true,
                     includeState = snapshot.cells.isNotEmpty(),
-                    keys = scene.keys,
+                    // 场景对不上：不猜状态。只交已经写过、又能确认公开的格子，
+                    // 不补默认值，也不把只给玩家看的键交出去。
+                    keys = confirmablePublicKeys(snapshot.cells, scene.keys),
                 )
             }
         enabled ->

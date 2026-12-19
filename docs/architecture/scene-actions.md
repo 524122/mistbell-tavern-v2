@@ -6,6 +6,7 @@
 - 阶段 4 验收记录：[2026-12-18 场景状态与恢复](../qa/2026-12-18-scene-state.md)
 - 阶段 5 验收记录：[2026-12-18 场景行动与执行](../qa/2026-12-18-scene-actions.md)
 - 阶段 6 验收记录：[2026-12-18 示范故事与入口](../qa/2026-12-18-story-demo.md)
+- 阶段 8 实现说明：[故事记录与界面](story-journal.md)；阶段 8 验收记录：[2026-12-18 故事记录与界面](../qa/2026-12-18-story-journal.md)
 - 范围：宿主内置的场景与行动规则、状态归属、执行边界与旧会话迁移；先用原创示范故事《雨夜书店》验证一套明确定义
 - 相关：ADR-0005（可玩性方向与状态模型边界）、ADR-0002（回合账本）、ADR-0003（扩展边界）、ADR-0004（增量吸收）、[故事内交互设计原则](story-experience.md)、[玩法评测口径](playability-eval.md)、[回合账本设计](turn-ledger.md)
 - 现状依据：`capability/StateBook.kt`、`capability/SkillCheck.kt`、`capability/BuiltInPlay.kt`、`capability/StateContributor.kt`、`host/PlayActions.kt`、`host/CheckNarration.kt`、`host/TurnRunner.kt`、`data/play/PlayStore.kt`、`data/repository/PlayRepository.kt`、`data/story/StoryOptions.kt`、`data/chat/ActivePath.kt`、`ui/chat/ChatViewModel.kt`、`ui/chat/StorySurface.kt`

@@ -48,16 +48,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mistbell.tavern.capability.BuiltInPlay
-import com.mistbell.tavern.data.memory.FactStatus
-import com.mistbell.tavern.data.memory.MemoryFact
-import com.mistbell.tavern.data.prompt.InjectionTrace
 import com.mistbell.tavern.data.story.StoryOptions
 import com.mistbell.tavern.di.AppContainer
 import com.mistbell.tavern.host.PlayAction
 import com.mistbell.tavern.ui.viewModelFactory
 
 /**
- * 聊天页：消息列表 + 输入框。记得和注入溯源从顶栏「更多」进。
+ * 聊天页：消息列表 + 输入框。故事记录与幕后详情从顶栏「更多」进。
  *
  * 没有场景条件时不画开关、默认体力和固定探路。
  * 已经写下的状态和还没讲完的判定仍留在消息上面，库里的开关原样保留。
@@ -174,6 +171,7 @@ private fun ConsequenceBar(
         if (surface.summary.isNotEmpty()) {
             Text(surface.summary, style = MaterialTheme.typography.bodyMedium)
         }
+        state.recentOutcome?.let { Text("最近后果：" + it, style = MaterialTheme.typography.bodySmall) }
         state.playNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.checkPending && !state.checkText.isNullOrBlank()) {
             Text(state.checkText, style = MaterialTheme.typography.bodySmall)
@@ -300,83 +298,6 @@ private fun ErrorBanner(message: String) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-internal fun MemoryPanel(
-    memories: List<MemoryFact>,
-    onLock: (Long) -> Unit,
-    maxHeight: Dp,
-) {
-    Card(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                // 限高要在外层：限高之内再套 padding，卡片加上 padding 会比预算高一截，
-                // 多出来的那一截会盖住输入栏，锁定按钮就被切成一条。
-                .heightIn(max = maxHeight)
-                .padding(horizontal = 16.dp),
-    ) {
-        Column(
-            // 先限高再滚动：事实多过预算时，下一行在面板里滚出来，而不是被输入栏切掉。
-            modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (memories.isEmpty()) {
-                Text("还没有记住的事。", style = MaterialTheme.typography.bodySmall)
-            } else {
-                memories.forEach { fact ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = fact.rawText.ifBlank { fact.subject + " " + fact.objectText },
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        TextButton(onClick = { onLock(fact.id) }) {
-                            Text(if (fact.status == FactStatus.LOCKED) "已锁定" else "锁定")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun TracePanel(
-    trace: InjectionTrace?,
-    maxHeight: Dp,
-) {
-    Card(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                // 限高要在外层：限高之内再套 padding，卡片加上 padding 会比预算高一截。
-                .heightIn(max = maxHeight)
-                .padding(16.dp),
-    ) {
-        Column(
-            // 先限高再滚动，和记忆面板一样：多出来的分段在面板里滚，不盖住输入栏。
-            modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (trace == null) {
-                Text("还没有发送过消息。", style = MaterialTheme.typography.bodySmall)
-            } else {
-                Text("注入溯源 · " + trace.summary(), style = MaterialTheme.typography.titleSmall)
-                trace.segments.forEach { segment ->
-                    Text(
-                        text = segment.label + "（" + segment.source + "）· " + segment.tokens + " token",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        }
     }
 }
 

@@ -6,6 +6,7 @@ package com.mistbell.tavern.ui
 object Routes {
     const val CHARACTERS = "characters"
     const val SETTINGS = "settings"
+    const val BACKUP = "backup"
     const val EDITOR = "editor"
     const val CHAT = "chat"
     const val ARG_ID = "id"

@@ -284,6 +284,62 @@ class CheckNarrationTest {
         assertFalse(visible.contains(StoryOptions.OPEN))
     }
 
+    /** 短句是长句的前缀：同一位置只留最长的那句，短句不能把长句截断。 */
+    @Test
+    fun aShorterResultSentenceDoesNotTruncateTheLongerOne() {
+        val short = check(id = 30L, changes = "")
+        val long = check(id = 31L, changes = "体力 80 改为 70。")
+        val raw = "门开了。" + SkillCheck.prose(long)
+
+        val settled = CheckNarration.settle(raw, listOf(short, long))
+
+        assertTrue(settled.contains(SkillCheck.prose(long)))
+        assertTrue(CheckNarration.narrated(settled, long))
+        assertEquals(1, Regex(Regex.escape(SkillCheck.prose(long))).findAll(settled).count())
+    }
+
+    /** 短句被当成复述删掉时，不能把长句的开头一起删掉：长句要完整留在正文里。 */
+    @Test
+    fun aRepeatedShortResultDoesNotTruncateTheLongerOne() {
+        val short = check(id = 30L, changes = "")
+        val long = check(id = 31L, changes = "体力 80 改为 70。")
+        val raw = SkillCheck.prose(short) + "然后" + SkillCheck.prose(long)
+
+        val settled = CheckNarration.settle(raw, listOf(short, long))
+
+        assertTrue(settled.contains(SkillCheck.prose(long)))
+        assertEquals(1, Regex(Regex.escape(SkillCheck.prose(long))).findAll(settled).count())
+    }
+
+    /** 确认过的判定，它的句子必须真的在正文里：不能确认一句被截掉的话。 */
+    @Test
+    fun everyNarratedCheckHasItsSentenceInTheProse() {
+        val short = check(id = 30L, changes = "")
+        val long = check(id = 31L, changes = "体力 80 改为 70。")
+        val raw = SkillCheck.prose(short) + "然后" + SkillCheck.prose(long)
+
+        val settled = CheckNarration.settle(raw, listOf(short, long))
+        val covered = CheckNarration.coveredIds(raw, listOf(short, long), appendMissing = false)
+
+        assertEquals(setOf(30L, 31L), covered)
+        assertTrue(settled.contains(SkillCheck.prose(short)))
+        assertTrue(settled.contains(SkillCheck.prose(long)))
+    }
+
+    /** 选项里的长句要删干净：先删短句会把长句挖成半句。 */
+    @Test
+    fun aLongerResultInAnOptionIsRemovedWhole() {
+        val short = check(id = 30L, changes = "")
+        val long = check(id = 31L, changes = "体力 80 改为 70。")
+        val reply = "门开了。\n" + StoryOptions.OPEN + "\n- " + SkillCheck.prose(long) + "\n- 离开\n- 留下\n" + FENCE
+
+        val settled = CheckNarration.settle(reply, listOf(short, long))
+        val parsed = StoryOptions.parse(settled)
+
+        assertTrue(parsed.parsed)
+        assertEquals(listOf("离开", "留下"), parsed.choices)
+    }
+
     private fun token(): String = SkillCheck.token(check())
 
     private fun sentence(): String = SkillCheck.prose(check())
