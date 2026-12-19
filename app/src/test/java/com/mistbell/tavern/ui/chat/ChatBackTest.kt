@@ -19,6 +19,14 @@ class ChatBackTest {
     }
 
     @Test
+    fun openingAPanelDismissesTheKeyboard() {
+        assertTrue(ChatBack.hidesKeyboardForPanels(OpenPanels(journal = true, behind = false)))
+        assertTrue(ChatBack.hidesKeyboardForPanels(OpenPanels(journal = false, behind = true)))
+        assertTrue(ChatBack.hidesKeyboardForPanels(OpenPanels(journal = false, behind = false, branch = true)))
+        assertFalse(ChatBack.hidesKeyboardForPanels(OpenPanels(journal = false, behind = false)))
+    }
+
+    @Test
     fun firstBackClearsFocusThenHidesTheKeyboard() {
         var cleared = false
         var hidden = false

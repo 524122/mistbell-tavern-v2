@@ -1,12 +1,16 @@
 package com.mistbell.tavern.ui.chat
 
 /**
- * 哪块面板开着。两块不会同时为真：都开着会把消息区挤没。
+ * 哪块面板开着。三块不会同时为真：都开着会把消息区挤没。
  */
 internal data class OpenPanels(
     val journal: Boolean,
     val behind: Boolean,
-)
+    val branch: Boolean = false,
+) {
+    /** 有面板开着。 */
+    val any: Boolean get() = journal || behind || branch
+}
 
 /**
  * 聊天顶栏上的短句。

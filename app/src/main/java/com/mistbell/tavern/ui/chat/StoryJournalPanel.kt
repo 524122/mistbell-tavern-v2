@@ -52,10 +52,10 @@ internal fun StoryJournalPanel(
                 }
             }
             Text("记忆", style = MaterialTheme.typography.titleSmall)
-            if (state.memories.isEmpty()) {
+            if (state.branchMemories().isEmpty()) {
                 Text("还没有记住的事。", style = MaterialTheme.typography.bodySmall)
             } else {
-                state.memories.forEach { fact -> MemoryRow(fact, onLock) }
+                state.branchMemories().forEach { fact -> MemoryRow(fact, onLock) }
             }
         }
     }

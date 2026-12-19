@@ -42,6 +42,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,20 +75,26 @@ fun ChatScreen(
                 },
         )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showJournal by remember { mutableStateOf(false) }
-    var showBehind by remember { mutableStateOf(false) }
+    val panels = remember { ChatPanelsState() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val surface = storySurface(state.playRows, state.checkPending, state.playNotice, state.sceneLabel)
+    val choose: (String) -> Unit = { label ->
+        viewModel.onInputChange(label)
+        viewModel.send()
+    }
     LaunchedEffect(characterId) { viewModel.load(characterId) }
 
     Scaffold(
         topBar = {
             ChatTopBar(
                 state = state,
-                panels = OpenPanels(showJournal, showBehind),
+                panels = panels.open(),
                 onBack = onBack,
                 onPanels = { next ->
-                    showJournal = next.journal
-                    showBehind = next.behind
+                    panels.pick(next)
+                    // 浮动键盘不报底部高度，不能等布局让位；打开面板前先收起它。
+                    ChatBack.dismissForPanels(panels.open(), focusManager::clearFocus) { keyboard?.hide() }
                 },
             )
         },
@@ -99,22 +107,14 @@ fun ChatScreen(
             // 输入栏放在可挤压区外面：键盘、玩法条和面板同时在场时，
             // 消息区可以被压矮，但输入栏永远留在屏幕里。
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                val panelOpen = showJournal || showBehind
+                val panelOpen = panels.any()
                 val budget =
                     chatBudget(maxHeight, surface.showConsequences, panelOpen, state.error != null, keyboardOpen())
                 Column(modifier = Modifier.fillMaxSize()) {
                     StoryChrome(surface, state, viewModel, budget.hud)
-                    MessageList(
-                        state = state,
-                        onChoose = { label ->
-                            viewModel.onInputChange(label)
-                            viewModel.send()
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                    MessageList(state = state, onChoose = choose, modifier = Modifier.weight(1f))
                     state.error?.let { ErrorBanner(it) }
-                    if (showJournal) StoryJournalPanel(state, viewModel::lock, budget.panel)
-                    if (showBehind) BehindPanel(state, budget.panel)
+                    ChatPanels(state, viewModel, panels, budget.panel)
                 }
             }
             ActionBar(
@@ -122,7 +122,9 @@ fun ChatScreen(
                 enabled = !state.settling && !state.sending,
                 onAct = viewModel::act,
             )
-            InputBar(state = state, viewModel = viewModel)
+            BranchControls(state, panels)
+            // 面板开着时点输入框是要接着说：收起面板，别让重新弹出的浮动键盘再盖住它。
+            InputBar(state = state, viewModel = viewModel) { panels.closeAll() }
         }
     }
 }
@@ -312,6 +314,7 @@ private fun ErrorBanner(message: String) {
 private fun InputBar(
     state: ChatUiState,
     viewModel: ChatViewModel,
+    onInputFocused: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     HideKeyboardOnBack(focused)
@@ -323,7 +326,11 @@ private fun InputBar(
         OutlinedTextField(
             value = state.input,
             onValueChange = viewModel::onInputChange,
-            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
+            modifier =
+                Modifier.weight(1f).onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) onInputFocused()
+                },
             placeholder = { Text("说点什么") },
             maxLines = 4,
         )
